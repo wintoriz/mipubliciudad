@@ -10,6 +10,15 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground shadow hover:bg-primary/90",
+        reward:
+          "bg-reward text-reward-foreground font-semibold reward-glow hover:bg-reward/90 active:scale-[0.98]",
+        whatsapp:
+          "bg-whatsapp text-whatsapp-foreground font-semibold shadow-sm hover:bg-whatsapp/90 active:scale-[0.98]",
+        navy:
+          "bg-navy text-navy-foreground font-semibold shadow-sm hover:bg-navy-muted active:scale-[0.98]",
+        pill: "rounded-full bg-card text-foreground border border-border shadow-xs hover:bg-accent active:scale-[0.97]",
+        pillActive:
+          "rounded-full bg-primary text-primary-foreground border border-primary font-semibold shadow-sm active:scale-[0.97]",
         destructive: "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
         outline:
           "border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground",

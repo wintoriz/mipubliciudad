@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture Decisions
+
+- **Mobile modals use `BottomSheetModal` (Radix Dialog responsive sheet)**: renders as a slide-up bottom sheet on `< md` and centered modal on `md+` without vaul body-transform scroll side effects.
+- **Home-screen PWA uses `public/manifest.json` + head meta/icons without a service worker**: keeps installability fast and avoids stale-cache breakage in previews since offline caching was not requested.

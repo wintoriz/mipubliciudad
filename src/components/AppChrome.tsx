@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState } from "react";
+import { Gamepad2, Home, Pause, Play, Radio, Search, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
+
+export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
+
+const INSTALL_BANNER_KEY = "mi_publiciudad_pwa_banner_dismissed_v1";
+
+interface TopNavigationProps {
+  onNavigateSection: (sectionId: string) => void;
+}
+
+export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(INSTALL_BANNER_KEY) === "1") {
+        setBannerDismissed(true);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, []);
+
+  const dismissBanner = () => {
+    setBannerDismissed(true);
+    try {
+      window.localStorage.setItem(INSTALL_BANNER_KEY, "1");
+    } catch {
+      // Ignore storage write errors
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-navy-muted/60 bg-navy/95 text-navy-foreground backdrop-blur-md">
+      {!bannerDismissed ? (
+        <div className="flex items-center justify-between gap-2 border-b border-navy-muted/80 bg-navy-muted/70 px-3 py-2 text-xs text-navy-foreground md:hidden">
+          <p className="leading-snug font-medium">
+            📲 Agrega Mi Publiciudad a tu pantalla de inicio para acceso rápido y cupones
+          </p>
+          <button
+            type="button"
+            onClick={dismissBanner}
+            aria-label="Cerrar aviso de pantalla de inicio"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-navy-foreground/75 cursor-pointer hover:bg-navy hover:text-navy-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 md:h-16 md:px-6">
+        <a
+          href="#inicio"
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigateSection("inicio");
+          }}
+          className="flex items-center gap-2.5"
+        >
+          <img
+            src="/icon-192.png"
+            alt="Logo Mi Publiciudad"
+            className="h-8 w-8 rounded-xl shadow-xs md:h-9 md:w-9"
+          />
+          <div className="leading-tight">
+            <span className="font-display text-base font-extrabold tracking-tight text-navy-foreground md:text-lg">
+              Mi Publiciudad
+            </span>
+            <span className="block text-[10px] font-medium text-navy-foreground/65">
+              Cholula · Puebla
+            </span>
+          </div>
+        </a>
+
+        <nav aria-label="Navegación principal" className="hidden items-center gap-6 md:flex">
+          <button
+            type="button"
+            onClick={() => onNavigateSection("directorio")}
+            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
+          >
+            Directorio
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("juega-y-gana")}
+            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
+          >
+            Juega y Gana
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("radio-local")}
+            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
+          >
+            Radio Local
+          </button>
+        </nav>
+
+        <Button
+          variant="reward"
+          size="sm"
+          className="h-9 rounded-full px-3.5 text-xs md:h-10 md:px-5 md:text-sm"
+          asChild
+        >
+          <a href={B2B_WHATSAPP_URL} target="_blank" rel="noreferrer">
+            Anuncia tu Negocio
+          </a>
+        </Button>
+      </div>
+    </header>
+  );
+}
+
+interface BottomAppDockProps {
+  activeTab: MobileTabId;
+  onSelectTab: (tab: MobileTabId) => void;
+  isRadioPlaying: boolean;
+  onToggleRadio: () => void;
+  radioHighlighted: boolean;
+}
+
+const MOBILE_TABS: readonly { id: MobileTabId; label: string; Icon: typeof Home }[] = [
+  { id: "inicio", label: "Inicio", Icon: Home },
+  { id: "explorar", label: "Explorar", Icon: Search },
+  { id: "jugar", label: "Jugar", Icon: Gamepad2 },
+  { id: "radio", label: "Radio", Icon: Radio },
+];
+
+export function BottomAppDock({
+  activeTab,
+  onSelectTab,
+  isRadioPlaying,
+  onToggleRadio,
+  radioHighlighted,
+}: BottomAppDockProps) {
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const intervalRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isRadioPlaying) {
+      if (intervalRef.current !== null) {
+        window.clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      if (audioCtxRef.current && audioCtxRef.current.state === "running") {
+        void audioCtxRef.current.suspend();
+      }
+      return;
+    }
+
+    try {
+      const Ctx = window.AudioContext;
+      if (!Ctx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new Ctx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") {
+        void ctx.resume();
+      }
+
+      const notes = [261.63, 329.63, 392.0, 329.63];
+      let step = 0;
+      const playWarmNote = () => {
+        if (!audioCtxRef.current || audioCtxRef.current.state !== "running") return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = notes[step % notes.length] ?? 261.63;
+        step += 1;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.035, ctx.currentTime + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.85);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.9);
+      };
+
+      playWarmNote();
+      intervalRef.current = window.setInterval(playWarmNote, 1100);
+    } catch {
+      // AudioContext unavailable or blocked by browser policy
+    }
+
+    return () => {
+      if (intervalRef.current !== null) {
+        window.clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
+  }, [isRadioPlaying]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close();
+      }
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
+      <div className="mx-auto flex w-full flex-col md:max-w-3xl md:px-4 md:pb-4">
+        <div
+          id="radio-local"
+          className={`pointer-events-auto border-t border-navy-muted bg-navy text-navy-foreground transition-all md:rounded-2xl md:border app-dock-shadow ${
+            radioHighlighted ? "ring-2 ring-reward" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2.5 px-3 py-2 md:gap-3 md:px-4 md:py-3">
+            <button
+              type="button"
+              onClick={onToggleRadio}
+              aria-label={isRadioPlaying ? "Pausar Radio Mi Publiciudad" : "Reproducir Radio Mi Publiciudad"}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-primary/90 md:h-10 md:w-10"
+            >
+              {isRadioPlaying ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              )}
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-reward/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-reward md:px-2 md:text-[10px]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-reward animate-pulse" />
+                  En Vivo
+                </span>
+                <span className="truncate text-xs font-semibold text-navy-foreground/95">
+                  Radio Mi Publiciudad
+                </span>
+                <div aria-hidden="true" className="ml-0.5 flex h-3.5 shrink-0 items-end gap-0.5">
+                  <span
+                    className={`w-0.5 rounded-full bg-reward transition-all ${
+                      isRadioPlaying ? "h-full eq-bar" : "h-1.5 opacity-45"
+                    }`}
+                    style={{ animationDelay: "0ms" }}
+                  />
+                  <span
+                    className={`w-0.5 rounded-full bg-primary transition-all ${
+                      isRadioPlaying ? "h-full eq-bar" : "h-2.5 opacity-45"
+                    }`}
+                    style={{ animationDelay: "180ms" }}
+                  />
+                  <span
+                    className={`w-0.5 rounded-full bg-reward transition-all ${
+                      isRadioPlaying ? "h-full eq-bar" : "h-1.5 opacity-45"
+                    }`}
+                    style={{ animationDelay: "340ms" }}
+                  />
+                  <span
+                    className={`w-0.5 rounded-full bg-primary transition-all ${
+                      isRadioPlaying ? "h-full eq-bar" : "h-2 opacity-45"
+                    }`}
+                    style={{ animationDelay: "500ms" }}
+                  />
+                </div>
+              </div>
+              <div className="mt-0.5 flex items-center justify-between gap-2">
+                <p className="truncate text-[11px] text-navy-foreground/75">
+                  Entrevistas con Emprendedores de Cholula
+                </p>
+                <a
+                  href={RADIO_SPONSOR_WHATSAPP_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 whitespace-nowrap text-[10px] font-semibold text-reward underline-offset-2 hover:underline md:hidden"
+                >
+                  Patrocina este espacio
+                </a>
+              </div>
+            </div>
+
+            <a
+              href={RADIO_SPONSOR_WHATSAPP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="hidden shrink-0 whitespace-nowrap rounded-full border border-navy-foreground/20 px-3 py-1.5 text-xs font-medium text-reward transition-colors hover:bg-navy-muted md:inline-flex"
+            >
+              Patrocina este espacio
+            </a>
+          </div>
+        </div>
+
+        <nav
+          aria-label="Barra de navegación móvil"
+          className="pointer-events-auto grid grid-cols-4 border-t border-border bg-card/98 px-2 pt-1.5 backdrop-blur-md safe-pb md:hidden"
+        >
+          {MOBILE_TABS.map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onSelectTab(id)}
+                aria-current={isActive ? "page" : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                  isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                    isActive ? "bg-brand-soft text-primary" : "bg-transparent"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </div>
+  );
+}
