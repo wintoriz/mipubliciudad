@@ -34,6 +34,7 @@ export interface LocalBusiness {
   coverImage: string;
   gallery: readonly { src: string; caption: string }[];
   keywords: readonly string[];
+  isVip?: boolean;
 }
 
 export const B2B_WHATSAPP_NUMBER = "522211620366";

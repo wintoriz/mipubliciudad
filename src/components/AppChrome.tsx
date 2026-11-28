@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Gamepad2, Home, Pause, Play, Radio, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
+import { RADIO_STREAM_URL } from "@/config";
 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
 
@@ -136,71 +137,26 @@ export function BottomAppDock({
   onToggleRadio,
   radioHighlighted,
 }: BottomAppDockProps) {
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const intervalRef = useRef<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
     if (!isRadioPlaying) {
-      if (intervalRef.current !== null) {
-        window.clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-      if (audioCtxRef.current && audioCtxRef.current.state === "running") {
-        void audioCtxRef.current.suspend();
-      }
+      audio.pause();
       return;
     }
 
-    try {
-      const Ctx = window.AudioContext;
-      if (!Ctx) return;
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new Ctx();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") {
-        void ctx.resume();
-      }
-
-      const notes = [261.63, 329.63, 392.0, 329.63];
-      let step = 0;
-      const playWarmNote = () => {
-        if (!audioCtxRef.current || audioCtxRef.current.state !== "running") return;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = notes[step % notes.length] ?? 261.63;
-        step += 1;
-        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.035, ctx.currentTime + 0.08);
-        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.85);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.9);
-      };
-
-      playWarmNote();
-      intervalRef.current = window.setInterval(playWarmNote, 1100);
-    } catch {
-      // AudioContext unavailable or blocked by browser policy
+    if (!RADIO_STREAM_URL) {
+      onToggleRadio();
+      return;
     }
 
-    return () => {
-      if (intervalRef.current !== null) {
-        window.clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
-    };
-  }, [isRadioPlaying]);
-
-  useEffect(() => {
-    return () => {
-      if (audioCtxRef.current) {
-        void audioCtxRef.current.close();
-      }
-    };
-  }, []);
+    void audio.play().catch(() => {
+      onToggleRadio();
+    });
+  }, [isRadioPlaying, onToggleRadio]);
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
@@ -211,6 +167,7 @@ export function BottomAppDock({
             radioHighlighted ? "ring-2 ring-reward" : ""
           }`}
         >
+          <audio ref={audioRef} src={RADIO_STREAM_URL || undefined} preload="none" />
           <div className="flex items-center gap-2.5 px-3 py-2 md:gap-3 md:px-4 md:py-3">
             <button
               type="button"

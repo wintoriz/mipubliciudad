@@ -1,8 +1,9 @@
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ArrowRight,
-  Dices,
+  Gamepad2,
   Gift,
   MapPin,
   MessageCircle,
@@ -15,19 +16,42 @@ import cholulaHeroImg from "@/assets/cholula-hero.jpg";
 import { BottomAppDock, TopNavigation, type MobileTabId } from "@/components/AppChrome";
 import { B2BSection } from "@/components/B2BSection";
 import { BusinessMicrositeSheet } from "@/components/BusinessMicrositeSheet";
-import { MoneypolySheet } from "@/components/MoneypolySheet";
 import { RewardWheelSheet } from "@/components/RewardWheelSheet";
 import { Button } from "@/components/ui/button";
+import { RALLY_GAME_URL } from "@/config";
 import {
-  BUSINESSES,
   buildBusinessWhatsAppUrl,
   CATEGORIES,
   filterBusinesses,
   type Category,
   type LocalBusiness,
 } from "@/data/directory";
+import { fetchLiveBusinesses } from "@/data/liveDirectory";
+
+const directoryQueryOptions = queryOptions({
+  queryKey: ["google-sheet-directory"],
+  queryFn: ({ signal }) => fetchLiveBusinesses(globalThis.fetch, signal),
+  staleTime: 5 * 60 * 1000,
+  gcTime: 30 * 60 * 1000,
+  retry: false,
+  refetchOnWindowFocus: false,
+});
 
 export const Route = createFileRoute("/")({
+  loader: ({ context }) => context.queryClient.ensureQueryData(directoryQueryOptions),
+  errorComponent: () => (
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 text-center">
+      <div>
+        <h1 className="font-display text-2xl font-bold">No pudimos cargar Mi Publiciudad</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Inténtalo de nuevo en unos momentos.</p>
+      </div>
+    </main>
+  ),
+  notFoundComponent: () => (
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 text-center">
+      <h1 className="font-display text-2xl font-bold">No encontramos esta página</h1>
+    </main>
+  ),
   head: () => ({
     meta: [
       { title: "Mi Publiciudad — Directorio Local, Premios y Radio en Cholula y Puebla" },
@@ -53,18 +77,19 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
+  const { data: businesses } = useSuspenseQuery(directoryQueryOptions);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<Category>("Todos");
   const [selectedBusiness, setSelectedBusiness] = useState<LocalBusiness | null>(null);
   const [wheelOpen, setWheelOpen] = useState(false);
-  const [moneypolyOpen, setMoneypolyOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<MobileTabId>("inicio");
   const [isRadioPlaying, setIsRadioPlaying] = useState(false);
   const [radioHighlighted, setRadioHighlighted] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const toggleRadio = useCallback(() => setIsRadioPlaying((prev) => !prev), []);
 
-  const filteredBusinesses = filterBusinesses(BUSINESSES, searchQuery, selectedCategory);
+  const filteredBusinesses = filterBusinesses(businesses, searchQuery, selectedCategory);
 
   const scrollToSection = (sectionId: string) => {
     if (sectionId === "radio-local") {
@@ -103,7 +128,7 @@ function Index() {
   };
 
   return (
-    <div id="inicio" className="min-h-screen bg-background text-foreground pb-40 md:pb-28">
+    <div id="inicio" className="min-h-screen bg-background pb-32 text-foreground">
       <TopNavigation onNavigateSection={scrollToSection} />
 
       <main>
@@ -303,22 +328,25 @@ function Index() {
               <div className="app-card flex flex-col justify-between overflow-hidden bg-navy p-5 text-navy-foreground sm:p-6">
                 <div>
                   <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-                    <Dices className="h-5 w-5" />
+                    <Gamepad2 className="h-5 w-5" />
                   </div>
-                  <h3 className="mt-4 font-display text-xl font-extrabold">Moneypoly Local</h3>
+                  <h3 className="mt-4 font-display text-xl font-extrabold">Rally Mi Publiciudad</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-navy-foreground/80">
-                    Recorre el tablero de Cholula, compra negocios reales y desbloquea cupones.
+                    Recorre las casillas de Cholula y Puebla, supera retos rápidos y desbloquea
+                    cupones reales en negocios locales.
                   </p>
                 </div>
                 <div className="mt-5">
                   <Button
                     variant="reward"
                     size="lg"
-                    onClick={() => setMoneypolyOpen(true)}
                     className="h-11 w-full rounded-xl text-sm sm:w-auto"
+                    asChild
                   >
-                    Jugar Ahora
-                    <ArrowRight className="h-4 w-4" />
+                    <a href={RALLY_GAME_URL} target="_blank" rel="noreferrer">
+                      Jugar Ahora
+                      <ArrowRight className="h-4 w-4" />
+                    </a>
                   </Button>
                 </div>
               </div>
@@ -360,13 +388,12 @@ function Index() {
         onClose={() => setSelectedBusiness(null)}
       />
       <RewardWheelSheet open={wheelOpen} onOpenChange={setWheelOpen} />
-      <MoneypolySheet open={moneypolyOpen} onOpenChange={setMoneypolyOpen} />
 
       <BottomAppDock
         activeTab={activeTab}
         onSelectTab={handleMobileTab}
         isRadioPlaying={isRadioPlaying}
-        onToggleRadio={() => setIsRadioPlaying((prev) => !prev)}
+        onToggleRadio={toggleRadio}
         radioHighlighted={radioHighlighted}
       />
     </div>

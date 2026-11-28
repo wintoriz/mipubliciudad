@@ -34,7 +34,7 @@ export function BusinessMicrositeSheet({ business, onClose }: BusinessMicrositeS
         if (!open) onClose();
       }}
       title={business.name}
-      description={`${business.category} · ${business.neighborhood}`}
+      description={`${business.category}${business.neighborhood ? ` · ${business.neighborhood}` : ""}`}
     >
       <div className="space-y-4 p-5 pb-28 md:pb-6">
         <div className="space-y-2.5">
@@ -46,7 +46,8 @@ export function BusinessMicrositeSheet({ business, onClose }: BusinessMicrositeS
             />
             <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-navy/85 px-2.5 py-1 text-xs font-semibold text-navy-foreground backdrop-blur-xs">
               <Star className="h-3.5 w-3.5 fill-reward text-reward" />
-              {business.rating.toFixed(1)} ({business.reviews})
+              {business.rating.toFixed(1)}
+              {business.reviews > 0 ? ` (${business.reviews})` : ""}
             </span>
           </div>
           <p className="text-xs text-muted-foreground">{activePhoto.caption}</p>
@@ -102,7 +103,9 @@ export function BusinessMicrositeSheet({ business, onClose }: BusinessMicrositeS
               <MapPin className="h-5 w-5" />
             </div>
             <p className="rounded-full bg-card/95 px-3 py-1 text-xs font-semibold text-foreground shadow-xs">
-              San Pedro Cholula · {business.neighborhood}
+              {business.neighborhood
+                ? `San Pedro Cholula · ${business.neighborhood}`
+                : "Cholula y Puebla"}
             </p>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-card px-4 py-2.5 text-xs">
