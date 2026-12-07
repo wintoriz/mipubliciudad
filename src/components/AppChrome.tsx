@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Gamepad2, Home, Pause, Play, Radio, Search, X } from "lucide-react";
+import { Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
-import { RADIO_STREAM_URL } from "@/config";
+import { RADIO_PLAYLIST, RADIO_STREAM_URL } from "@/config";
 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
 
@@ -138,6 +138,15 @@ export function BottomAppDock({
   radioHighlighted,
 }: BottomAppDockProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [trackIndex, setTrackIndex] = useState(0);
+
+  const playlist = RADIO_PLAYLIST.length > 0 ? RADIO_PLAYLIST : RADIO_STREAM_URL ? [RADIO_STREAM_URL] : [];
+  const currentTrack = playlist[trackIndex] || "";
+
+  const handleNextTrack = () => {
+    if (playlist.length <= 1) return;
+    setTrackIndex((prev) => (prev + 1) % playlist.length);
+  };
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -148,7 +157,7 @@ export function BottomAppDock({
       return;
     }
 
-    if (!RADIO_STREAM_URL) {
+    if (!currentTrack) {
       onToggleRadio();
       return;
     }
@@ -156,7 +165,7 @@ export function BottomAppDock({
     void audio.play().catch(() => {
       onToggleRadio();
     });
-  }, [isRadioPlaying, onToggleRadio]);
+  }, [isRadioPlaying, currentTrack, onToggleRadio]);
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
@@ -167,7 +176,12 @@ export function BottomAppDock({
             radioHighlighted ? "ring-2 ring-reward" : ""
           }`}
         >
-          <audio ref={audioRef} src={RADIO_STREAM_URL || undefined} preload="none" />
+          <audio
+            ref={audioRef}
+            src={currentTrack || undefined}
+            onEnded={handleNextTrack}
+            preload="metadata"
+          />
           <div className="flex items-center gap-2.5 px-3 py-2 md:gap-3 md:px-4 md:py-3">
             <button
               type="button"
@@ -181,6 +195,18 @@ export function BottomAppDock({
                 <Play className="h-4 w-4 translate-x-0.5 fill-current" />
               )}
             </button>
+
+            {playlist.length > 1 && (
+              <button
+                type="button"
+                onClick={handleNextTrack}
+                aria-label="Siguiente pista"
+                title="Siguiente pista"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-navy-foreground/20 text-navy-foreground/85 cursor-pointer transition-colors hover:bg-navy-muted hover:text-reward"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            )}
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -220,7 +246,9 @@ export function BottomAppDock({
               </div>
               <div className="mt-0.5 flex items-center justify-between gap-2">
                 <p className="truncate text-[11px] text-navy-foreground/75">
-                  Entrevistas con Emprendedores de Cholula
+                  {playlist.length > 1
+                    ? `Pista ${trackIndex + 1} de ${playlist.length} · Entrevistas y Música Local`
+                    : "Entrevistas con Emprendedores de Cholula"}
                 </p>
                 <a
                   href={RADIO_SPONSOR_WHATSAPP_URL}
