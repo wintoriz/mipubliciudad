@@ -2,7 +2,7 @@ export const RALLY_GAME_URL = "https://wintoriz.github.io/rally-mipubliciudad/";
 
 // Lista de pistas MP3 en tu carpeta public/ (cambia los nombres por los de tus archivos exactos)
 export const RADIO_PLAYLIST: string[] = [
-  "/pista-1.mp3",
+  "/More-than-lights.mp3",
   "/pista-2.mp3",
   "/pista-3.mp3"
 ];
