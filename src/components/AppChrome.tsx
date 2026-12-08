@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Gamepad2, Home, Pause, Play, Radio, Search, Share, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
-import { RADIO_PLAYLIST, RADIO_SHEET_CSV_URL, RADIO_STREAM_URL, type RadioTrack } from "@/config";
+import {
+  RADIO_PLAYLIST,
+  RADIO_SHEET_CSV_URL,
+  RADIO_SPOTS_CSV_URL,
+  RADIO_STREAM_URL,
+  type RadioTrack,
+} from "@/config";
 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
 
@@ -11,8 +17,14 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-function shuffleTracks(tracks: RadioTrack[]): RadioTrack[] {
-  const copy = [...tracks];
+interface QueueItem extends RadioTrack {
+  isSpot?: boolean;
+}
+
+const SONGS_PER_AD_BREAK = 3;
+
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -49,6 +61,64 @@ function parseRadioCsv(csvText: string): RadioTrack[] {
   }
 
   return tracks;
+}
+
+function parseSpotsCsv(csvText: string): QueueItem[] {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length <= 1) return [];
+
+  const weightedSpots: QueueItem[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i]
+      .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+      .map((cell) => cell.replace(/^"|"$/g, "").trim());
+
+    const title = cols[1];
+    const client = cols[2];
+    const url = cols[3];
+    const rawWeight = Number.parseInt(cols[4] || "1", 10);
+    const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(rawWeight, 10) : 1;
+
+    if (title && url) {
+      for (let w = 0; w < weight; w++) {
+        weightedSpots.push({
+          src: url,
+          title,
+          artist: client || "Patrocinador Oficial",
+          isSpot: true,
+        });
+      }
+    }
+  }
+
+  return weightedSpots;
+}
+
+function buildBroadcastQueue(songs: RadioTrack[], spots: QueueItem[]): QueueItem[] {
+  const shuffledSongs = shuffleArray(songs);
+  if (spots.length === 0) {
+    return shuffledSongs.map((song) => ({ ...song, isSpot: false }));
+  }
+
+  const shuffledSpots = shuffleArray(spots);
+  const queue: QueueItem[] = [];
+  let spotCursor = 0;
+
+  shuffledSongs.forEach((song, index) => {
+    queue.push({ ...song, isSpot: false });
+    if ((index + 1) % SONGS_PER_AD_BREAK === 0) {
+      const spot = shuffledSpots[spotCursor % shuffledSpots.length];
+      queue.push(spot);
+      spotCursor += 1;
+    }
+  });
+
+  return queue;
 }
 
 interface TopNavigationProps {
@@ -129,7 +199,7 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
               Mi Publiciudad
             </span>
             <span className="block truncate text-[10px] font-medium text-reward/90">
-              Tu Ciudad en Vivo · Puebla y Tlaxcala
+              Comunidad de Negocios · Puebla y Tlaxcala
             </span>
           </div>
         </a>
@@ -243,9 +313,11 @@ export function BottomAppDock({
         ? [{ src: RADIO_STREAM_URL, title: "Radio Mi Publiciudad" }]
         : [];
 
-  const [playlist, setPlaylist] = useState<RadioTrack[]>(() => shuffleTracks(fallbackPlaylist));
+  const [playlist, setPlaylist] = useState<QueueItem[]>(() =>
+    buildBroadcastQueue(fallbackPlaylist, []),
+  );
 
-  const playlistRef = useRef<RadioTrack[]>(playlist);
+  const playlistRef = useRef<QueueItem[]>(playlist);
   const trackIndexRef = useRef<number>(trackIndex);
   const isPlayingRef = useRef<boolean>(isRadioPlaying);
 
@@ -256,7 +328,7 @@ export function BottomAppDock({
   const getDeckAudio = (deck: "A" | "B") =>
     deck === "A" ? audioARef.current : audioBRef.current;
 
-  const syncDecks = useCallback((list: RadioTrack[], idx: number, activeDeck: "A" | "B") => {
+  const syncDecks = useCallback((list: QueueItem[], idx: number, activeDeck: "A" | "B") => {
     if (list.length === 0) return;
 
     const current = list[idx % list.length];
@@ -285,25 +357,32 @@ export function BottomAppDock({
 
     let cancelled = false;
 
-    fetch(RADIO_SHEET_CSV_URL)
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error("CSV fetch failed"))))
-      .then((csvText) => {
-        if (cancelled) return;
-        const sheetTracks = parseRadioCsv(csvText);
-        if (sheetTracks.length > 0) {
-          const shuffled = shuffleTracks(sheetTracks);
-          playlistRef.current = shuffled;
-          setPlaylist(shuffled);
-          if (!isPlayingRef.current) {
-            trackIndexRef.current = 0;
-            setTrackIndex(0);
-            syncDecks(shuffled, 0, activeDeckRef.current);
-          }
+    const songsPromise = fetch(RADIO_SHEET_CSV_URL)
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((csvText) => (csvText ? parseRadioCsv(csvText) : []))
+      .catch(() => [] as RadioTrack[]);
+
+    const spotsPromise = RADIO_SPOTS_CSV_URL
+      ? fetch(RADIO_SPOTS_CSV_URL)
+          .then((res) => (res.ok ? res.text() : ""))
+          .then((csvText) => (csvText ? parseSpotsCsv(csvText) : []))
+          .catch(() => [] as QueueItem[])
+      : Promise.resolve([] as QueueItem[]);
+
+    Promise.all([songsPromise, spotsPromise]).then(([sheetSongs, sheetSpots]) => {
+      if (cancelled) return;
+      const baseSongs = sheetSongs.length > 0 ? sheetSongs : fallbackPlaylist;
+      const broadcastQueue = buildBroadcastQueue(baseSongs, sheetSpots);
+      if (broadcastQueue.length > 0) {
+        playlistRef.current = broadcastQueue;
+        setPlaylist(broadcastQueue);
+        if (!isPlayingRef.current) {
+          trackIndexRef.current = 0;
+          setTrackIndex(0);
+          syncDecks(broadcastQueue, 0, activeDeckRef.current);
         }
-      })
-      .catch(() => {
-        // Mantiene fallbackPlaylist si falla la red
-      });
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -418,9 +497,9 @@ export function BottomAppDock({
     }
 
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: currentTrack.title,
+      title: currentTrack.isSpot ? `📢 ${currentTrack.title}` : currentTrack.title,
       artist: currentTrack.artist || "Radio Mi Publiciudad",
-      album: "Tu Ciudad en Vivo · Puebla y Tlaxcala",
+      album: "Comunidad de Negocios · Puebla y Tlaxcala",
       artwork: [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -515,10 +594,10 @@ export function BottomAppDock({
               <div className="flex items-center gap-1.5">
                 <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-reward/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-reward">
                   <span className="h-1.5 w-1.5 rounded-full bg-reward animate-pulse" />
-                  En Vivo
+                  {currentTrack?.isSpot ? "Spot Comercial" : "En Vivo"}
                 </span>
                 <span className="truncate text-xs font-bold text-navy-foreground/90">
-                  Radio Mi Publiciudad
+                  {currentTrack?.isSpot ? currentTrack.artist : "Radio Mi Publiciudad"}
                 </span>
                 <div aria-hidden="true" className="ml-0.5 flex h-3.5 shrink-0 items-end gap-0.5">
                   <span
@@ -550,8 +629,10 @@ export function BottomAppDock({
               <div className="mt-1 flex items-center justify-between gap-2">
                 <p className="truncate text-xs font-semibold text-white">
                   {currentTrack
-                    ? `🎵 ${currentTrack.title} (${trackIndex + 1}/${playlist.length})`
-                    : "Música y Comunidad · Puebla y Tlaxcala"}
+                    ? currentTrack.isSpot
+                      ? `📢 ${currentTrack.title}`
+                      : `🎵 ${currentTrack.title} (${trackIndex + 1}/${playlist.length})`
+                    : "Comunidad de Negocios · Puebla y Tlaxcala"}
                 </p>
                 <a
                   href={RADIO_SPONSOR_WHATSAPP_URL}
