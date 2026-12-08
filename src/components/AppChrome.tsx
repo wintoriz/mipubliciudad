@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
+import { Download, Gamepad2, Home, Pause, Play, Radio, Search, Share, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
 import { RADIO_PLAYLIST, RADIO_SHEET_CSV_URL, RADIO_STREAM_URL, type RadioTrack } from "@/config";
 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
-
-const INSTALL_BANNER_KEY = "mi_publiciudad_pwa_banner_dismissed_v1";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -58,20 +56,12 @@ interface TopNavigationProps {
 }
 
 export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
-  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIos, setIsIos] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
-    try {
-      if (window.localStorage.getItem(INSTALL_BANNER_KEY) === "1") {
-        setBannerDismissed(true);
-      }
-    } catch {
-      // Ignore storage read errors
-    }
-
     const standalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -88,6 +78,7 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
     const handleAppInstalled = () => {
       setIsStandalone(true);
       setDeferredPrompt(null);
+      setShowIosGuide(false);
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
@@ -99,82 +90,46 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
     };
   }, []);
 
-  const dismissBanner = () => {
-    setBannerDismissed(true);
-    try {
-      window.localStorage.setItem(INSTALL_BANNER_KEY, "1");
-    } catch {
-      // Ignore storage write errors
-    }
-  };
-
   const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === "accepted") {
-      setIsStandalone(true);
+    if (deferredPrompt) {
+      await deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === "accepted") {
+        setIsStandalone(true);
+      }
+      setDeferredPrompt(null);
+      return;
     }
-    setDeferredPrompt(null);
+
+    if (isIos) {
+      setShowIosGuide((prev) => !prev);
+    }
   };
 
-  const showInstallBanner = !isStandalone && !bannerDismissed && (Boolean(deferredPrompt) || isIos);
+  const canShowInstallButton = !isStandalone && (Boolean(deferredPrompt) || isIos);
 
   return (
     <header className="sticky top-0 z-30 border-b border-navy-muted/60 bg-navy/95 text-navy-foreground backdrop-blur-md">
-      {showInstallBanner ? (
-        <div className="flex items-center justify-between gap-2 border-b border-navy-muted/80 bg-navy-muted/90 px-3 py-2 text-xs text-navy-foreground">
-          {deferredPrompt ? (
-            <div className="flex flex-1 items-center justify-between gap-2">
-              <p className="leading-snug font-medium">
-                📲 Instala la App para escuchar la radio y ganar cupones
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleInstallClick()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-reward px-3 py-1 text-[11px] font-bold text-navy shadow-xs cursor-pointer transition-transform active:scale-95"
-              >
-                <Download className="h-3 w-3" />
-                Instalar App
-              </button>
-            </div>
-          ) : (
-            <p className="leading-snug font-medium">
-              📲 Para instalar en iPhone: toca <strong>Compartir</strong> y luego{" "}
-              <strong>Agregar a inicio</strong>
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={dismissBanner}
-            aria-label="Cerrar aviso de instalación"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-navy-foreground/75 cursor-pointer hover:bg-navy hover:text-navy-foreground"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : null}
-
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 md:h-16 md:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 md:px-6">
         <a
           href="#inicio"
           onClick={(e) => {
             e.preventDefault();
             onNavigateSection("inicio");
           }}
-          className="flex items-center gap-2.5"
+          className="flex min-w-0 items-center gap-2.5"
         >
           <img
             src="/icon-192.png"
             alt="Logo Mi Publiciudad"
-            className="h-8 w-8 rounded-xl shadow-xs md:h-9 md:w-9"
+            className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
           />
-          <div className="leading-tight">
-            <span className="font-display text-base font-extrabold tracking-tight text-navy-foreground md:text-lg">
+          <div className="min-w-0 leading-tight">
+            <span className="block truncate font-display text-sm font-extrabold tracking-tight text-navy-foreground sm:text-base md:text-lg">
               Mi Publiciudad
             </span>
-            <span className="block text-[10px] font-medium text-navy-foreground/65">
-              Cholula · Puebla
+            <span className="block truncate text-[10px] font-medium text-reward/90">
+              Tu Ciudad en Vivo · Puebla y Tlaxcala
             </span>
           </div>
         </a>
@@ -185,7 +140,7 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
             onClick={() => onNavigateSection("directorio")}
             className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
           >
-            Directorio
+            Comunidad Local
           </button>
           <button
             type="button"
@@ -199,21 +154,55 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
             onClick={() => onNavigateSection("radio-local")}
             className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
           >
-            Radio Local
+            Radio en Vivo
           </button>
         </nav>
 
-        <Button
-          variant="reward"
-          size="sm"
-          className="h-9 rounded-full px-3.5 text-xs md:h-10 md:px-5 md:text-sm"
-          asChild
-        >
-          <a href={B2B_WHATSAPP_URL} target="_blank" rel="noreferrer">
-            Anuncia tu Negocio
-          </a>
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          {canShowInstallButton ? (
+            <button
+              type="button"
+              onClick={() => void handleInstallClick()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-500 px-3.5 text-xs font-extrabold text-white shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-emerald-400 md:px-4 md:text-sm"
+            >
+              <Download className="h-4 w-4 shrink-0" />
+              <span>Descargar App</span>
+            </button>
+          ) : null}
+
+          <Button
+            variant="reward"
+            size="sm"
+            className="h-10 rounded-full px-3.5 text-xs font-bold md:px-5 md:text-sm"
+            asChild
+          >
+            <a href={B2B_WHATSAPP_URL} target="_blank" rel="noreferrer">
+              {canShowInstallButton ? "Únete" : "Súmate a la Red"}
+            </a>
+          </Button>
+        </div>
       </div>
+
+      {showIosGuide ? (
+        <div className="border-t border-navy-muted bg-navy-muted px-4 py-3 text-xs text-navy-foreground">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <p className="leading-relaxed">
+              📲 Para instalar en iPhone: toca el ícono{" "}
+              <Share className="mx-0.5 inline h-3.5 w-3.5 text-reward" />{" "}
+              <strong>Compartir</strong> abajo en Safari y selecciona{" "}
+              <strong>Agregar a inicio</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIosGuide(false)}
+              aria-label="Cerrar instrucciones de iPhone"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy text-navy-foreground/80 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
     </header>
   );
 }
@@ -431,7 +420,7 @@ export function BottomAppDock({
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
       artist: currentTrack.artist || "Radio Mi Publiciudad",
-      album: "Cholula · Puebla",
+      album: "Tu Ciudad en Vivo · Puebla y Tlaxcala",
       artwork: [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -464,7 +453,7 @@ export function BottomAppDock({
       <div className="mx-auto flex w-full flex-col md:max-w-3xl md:px-4 md:pb-4">
         <div
           id="radio-local"
-          className={`pointer-events-auto border-t border-navy-muted bg-navy text-navy-foreground transition-all md:rounded-2xl md:border app-dock-shadow ${
+          className={`pointer-events-auto border-t-2 border-reward/40 bg-navy text-navy-foreground shadow-2xl transition-all md:rounded-2xl md:border app-dock-shadow ${
             radioHighlighted ? "ring-2 ring-reward" : ""
           }`}
         >
@@ -496,17 +485,17 @@ export function BottomAppDock({
             preload="auto"
             playsInline
           />
-          <div className="flex items-center gap-2.5 px-3 py-2 md:gap-3 md:px-4 md:py-3">
+          <div className="flex items-center gap-3 px-3.5 py-3 md:gap-4 md:px-5 md:py-3.5">
             <button
               type="button"
               onClick={onToggleRadio}
               aria-label={isRadioPlaying ? "Pausar Radio Mi Publiciudad" : "Reproducir Radio Mi Publiciudad"}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-primary/90 md:h-10 md:w-10"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg cursor-pointer transition-transform active:scale-95 hover:bg-primary/90"
             >
               {isRadioPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
+                <Pause className="h-5 w-5 fill-current" />
               ) : (
-                <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                <Play className="h-5 w-5 translate-x-0.5 fill-current" />
               )}
             </button>
 
@@ -516,19 +505,19 @@ export function BottomAppDock({
                 onClick={handleNextTrack}
                 aria-label="Siguiente pista"
                 title="Siguiente pista"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-navy-foreground/20 text-navy-foreground/85 cursor-pointer transition-colors hover:bg-navy-muted hover:text-reward"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-navy-foreground/25 bg-navy-muted/60 text-navy-foreground cursor-pointer transition-colors active:scale-95 hover:bg-navy-muted hover:text-reward"
               >
-                <SkipForward className="h-3.5 w-3.5" />
+                <SkipForward className="h-4 w-4" />
               </button>
             )}
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-reward/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-reward md:px-2 md:text-[10px]">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-reward/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-reward">
                   <span className="h-1.5 w-1.5 rounded-full bg-reward animate-pulse" />
                   En Vivo
                 </span>
-                <span className="truncate text-xs font-semibold text-navy-foreground/95">
+                <span className="truncate text-xs font-bold text-navy-foreground/90">
                   Radio Mi Publiciudad
                 </span>
                 <div aria-hidden="true" className="ml-0.5 flex h-3.5 shrink-0 items-end gap-0.5">
@@ -558,19 +547,19 @@ export function BottomAppDock({
                   />
                 </div>
               </div>
-              <div className="mt-0.5 flex items-center justify-between gap-2">
-                <p className="truncate text-[11px] text-navy-foreground/75">
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <p className="truncate text-xs font-semibold text-white">
                   {currentTrack
                     ? `🎵 ${currentTrack.title} (${trackIndex + 1}/${playlist.length})`
-                    : "Entrevistas con Emprendedores de Cholula"}
+                    : "Música y Comunidad · Puebla y Tlaxcala"}
                 </p>
                 <a
                   href={RADIO_SPONSOR_WHATSAPP_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="shrink-0 whitespace-nowrap text-[10px] font-semibold text-reward underline-offset-2 hover:underline md:hidden"
+                  className="shrink-0 whitespace-nowrap rounded-full bg-reward/15 px-2 py-0.5 text-[10px] font-bold text-reward hover:bg-reward/25 md:hidden"
                 >
-                  Patrocina este espacio
+                  Patrocina
                 </a>
               </div>
             </div>
@@ -579,7 +568,7 @@ export function BottomAppDock({
               href={RADIO_SPONSOR_WHATSAPP_URL}
               target="_blank"
               rel="noreferrer"
-              className="hidden shrink-0 whitespace-nowrap rounded-full border border-navy-foreground/20 px-3 py-1.5 text-xs font-medium text-reward transition-colors hover:bg-navy-muted md:inline-flex"
+              className="hidden shrink-0 whitespace-nowrap rounded-full border border-reward/40 bg-reward/10 px-3.5 py-2 text-xs font-bold text-reward transition-colors hover:bg-reward/20 md:inline-flex"
             >
               Patrocina este espacio
             </a>
