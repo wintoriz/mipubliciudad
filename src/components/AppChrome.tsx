@@ -2,11 +2,53 @@ import { useEffect, useRef, useState } from "react";
 import { Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
-import { RADIO_PLAYLIST, RADIO_STREAM_URL, type RadioTrack } from "@/config";
+import { RADIO_PLAYLIST, RADIO_SHEET_CSV_URL, RADIO_STREAM_URL, type RadioTrack } from "@/config";
 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
 
 const INSTALL_BANNER_KEY = "mi_publiciudad_pwa_banner_dismissed_v1";
+
+function shuffleTracks(tracks: RadioTrack[]): RadioTrack[] {
+  const copy = [...tracks];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function parseRadioCsv(csvText: string): RadioTrack[] {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length <= 1) return [];
+
+  const tracks: RadioTrack[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    // Separa columnas CSV respetando comillas dobles de Google Sheets
+    const cols = lines[i]
+      .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+      .map((cell) => cell.replace(/^"|"$/g, "").trim());
+
+    // Columnas esperadas: id (0), title (1), artist (2), channel (3), url (4)
+    const title = cols[1];
+    const artist = cols[2];
+    const url = cols[4];
+
+    if (title && url) {
+      tracks.push({
+        src: url,
+        title,
+        artist: artist || "Radio Mi Publiciudad",
+      });
+    }
+  }
+
+  return tracks;
+}
 
 interface TopNavigationProps {
   onNavigateSection: (sectionId: string) => void;
@@ -140,12 +182,39 @@ export function BottomAppDock({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [trackIndex, setTrackIndex] = useState(0);
 
-  const playlist: RadioTrack[] =
+  const fallbackPlaylist: RadioTrack[] =
     RADIO_PLAYLIST.length > 0
       ? RADIO_PLAYLIST
       : RADIO_STREAM_URL
         ? [{ src: RADIO_STREAM_URL, title: "Radio Mi Publiciudad" }]
         : [];
+
+  const [playlist, setPlaylist] = useState<RadioTrack[]>(() => shuffleTracks(fallbackPlaylist));
+
+  // Carga las canciones dinámicamente desde Google Sheets en orden aleatorio
+  useEffect(() => {
+    if (!RADIO_SHEET_CSV_URL) return;
+
+    let cancelled = false;
+
+    fetch(RADIO_SHEET_CSV_URL)
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error("CSV fetch failed"))))
+      .then((csvText) => {
+        if (cancelled) return;
+        const sheetTracks = parseRadioCsv(csvText);
+        if (sheetTracks.length > 0) {
+          setPlaylist(shuffleTracks(sheetTracks));
+          setTrackIndex(0);
+        }
+      })
+      .catch(() => {
+        // Si falla la red, mantiene automáticamente fallbackPlaylist
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const currentTrack = playlist[trackIndex];
 
