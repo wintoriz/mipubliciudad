@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
+import { Download, Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
 import { RADIO_PLAYLIST, RADIO_SHEET_CSV_URL, RADIO_STREAM_URL, type RadioTrack } from "@/config";
@@ -7,6 +7,11 @@ import { RADIO_PLAYLIST, RADIO_SHEET_CSV_URL, RADIO_STREAM_URL, type RadioTrack 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
 
 const INSTALL_BANNER_KEY = "mi_publiciudad_pwa_banner_dismissed_v1";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
 
 function shuffleTracks(tracks: RadioTrack[]): RadioTrack[] {
   const copy = [...tracks];
@@ -54,6 +59,9 @@ interface TopNavigationProps {
 
 export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [isIos, setIsIos] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
     try {
@@ -63,6 +71,32 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
     } catch {
       // Ignore storage read errors
     }
+
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsStandalone(standalone);
+
+    const iosDevice = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
+    setIsIos(iosDevice);
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setIsStandalone(true);
+      setDeferredPrompt(null);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
   }, []);
 
   const dismissBanner = () => {
@@ -74,17 +108,46 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
     }
   };
 
+  const handleInstallClick = async () => {
+    if (!deferredPrompt) return;
+    await deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === "accepted") {
+      setIsStandalone(true);
+    }
+    setDeferredPrompt(null);
+  };
+
+  const showInstallBanner = !isStandalone && !bannerDismissed && (Boolean(deferredPrompt) || isIos);
+
   return (
     <header className="sticky top-0 z-30 border-b border-navy-muted/60 bg-navy/95 text-navy-foreground backdrop-blur-md">
-      {!bannerDismissed ? (
-        <div className="flex items-center justify-between gap-2 border-b border-navy-muted/80 bg-navy-muted/70 px-3 py-2 text-xs text-navy-foreground md:hidden">
-          <p className="leading-snug font-medium">
-            📲 Agrega Mi Publiciudad a tu pantalla de inicio para acceso rápido y cupones
-          </p>
+      {showInstallBanner ? (
+        <div className="flex items-center justify-between gap-2 border-b border-navy-muted/80 bg-navy-muted/90 px-3 py-2 text-xs text-navy-foreground">
+          {deferredPrompt ? (
+            <div className="flex flex-1 items-center justify-between gap-2">
+              <p className="leading-snug font-medium">
+                📲 Instala la App para escuchar la radio y ganar cupones
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleInstallClick()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-reward px-3 py-1 text-[11px] font-bold text-navy shadow-xs cursor-pointer transition-transform active:scale-95"
+              >
+                <Download className="h-3 w-3" />
+                Instalar App
+              </button>
+            </div>
+          ) : (
+            <p className="leading-snug font-medium">
+              📲 Para instalar en iPhone: toca <strong>Compartir</strong> y luego{" "}
+              <strong>Agregar a inicio</strong>
+            </p>
+          )}
           <button
             type="button"
             onClick={dismissBanner}
-            aria-label="Cerrar aviso de pantalla de inicio"
+            aria-label="Cerrar aviso de instalación"
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-navy-foreground/75 cursor-pointer hover:bg-navy hover:text-navy-foreground"
           >
             <X className="h-3.5 w-3.5" />
@@ -177,7 +240,6 @@ export function BottomAppDock({
   onToggleRadio,
   radioHighlighted,
 }: BottomAppDockProps) {
-  // Dos reproductores alternados (A y B) para mantener precargada la siguiente pista en segundo plano
   const audioARef = useRef<HTMLAudioElement | null>(null);
   const audioBRef = useRef<HTMLAudioElement | null>(null);
   const activeDeckRef = useRef<"A" | "B">("A");
@@ -205,7 +267,6 @@ export function BottomAppDock({
   const getDeckAudio = (deck: "A" | "B") =>
     deck === "A" ? audioARef.current : audioBRef.current;
 
-  // Precarga la pista actual en el canal activo y la siguiente en el canal en espera
   const syncDecks = useCallback((list: RadioTrack[], idx: number, activeDeck: "A" | "B") => {
     if (list.length === 0) return;
 
@@ -262,75 +323,69 @@ export function BottomAppDock({
 
   const currentTrack = playlist[trackIndex];
 
-  const switchToNextDeck = useCallback(
-    (shouldPlay: boolean) => {
-      const list = playlistRef.current;
-      if (list.length === 0 || isTransitioningRef.current) return;
+  const switchToNextDeck = useCallback((shouldPlay: boolean) => {
+    const list = playlistRef.current;
+    if (list.length === 0 || isTransitioningRef.current) return;
 
-      isTransitioningRef.current = true;
+    isTransitioningRef.current = true;
 
-      const currentDeck = activeDeckRef.current;
-      const nextDeck: "A" | "B" = currentDeck === "A" ? "B" : "A";
-      const currentAudio = getDeckAudio(currentDeck);
-      const nextAudio = getDeckAudio(nextDeck);
+    const currentDeck = activeDeckRef.current;
+    const nextDeck: "A" | "B" = currentDeck === "A" ? "B" : "A";
+    const currentAudio = getDeckAudio(currentDeck);
+    const nextAudio = getDeckAudio(nextDeck);
 
-      const nextIdx = (trackIndexRef.current + 1) % list.length;
-      const nextTrack = list[nextIdx];
-      const afterNextTrack = list[(nextIdx + 1) % list.length];
+    const nextIdx = (trackIndexRef.current + 1) % list.length;
+    const nextTrack = list[nextIdx];
+    const afterNextTrack = list[(nextIdx + 1) % list.length];
 
-      if (currentAudio) {
-        currentAudio.pause();
-        currentAudio.currentTime = 0;
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+    }
+
+    activeDeckRef.current = nextDeck;
+    trackIndexRef.current = nextIdx;
+    setTrackIndex(nextIdx);
+
+    if (nextAudio && nextTrack?.src) {
+      if (!nextAudio.src || !nextAudio.src.endsWith(encodeURI(nextTrack.src))) {
+        nextAudio.src = nextTrack.src;
+        nextAudio.load();
       }
 
-      activeDeckRef.current = nextDeck;
-      trackIndexRef.current = nextIdx;
-      setTrackIndex(nextIdx);
-
-      if (nextAudio && nextTrack?.src) {
-        if (!nextAudio.src || !nextAudio.src.endsWith(encodeURI(nextTrack.src))) {
-          nextAudio.src = nextTrack.src;
-          nextAudio.load();
+      if (shouldPlay) {
+        if ("mediaSession" in navigator) {
+          navigator.mediaSession.playbackState = "playing";
         }
-
-        if (shouldPlay) {
-          if ("mediaSession" in navigator) {
-            navigator.mediaSession.playbackState = "playing";
-          }
-          void nextAudio
-            .play()
-            .catch(() => {
-              // Reintento inmediato si el navegador móvil pausó el primer intento
-              window.setTimeout(() => {
-                void nextAudio.play().catch(() => {});
-              }, 150);
-            })
-            .finally(() => {
-              isTransitioningRef.current = false;
-            });
-        } else {
-          isTransitioningRef.current = false;
-        }
+        void nextAudio
+          .play()
+          .catch(() => {
+            window.setTimeout(() => {
+              void nextAudio.play().catch(() => {});
+            }, 150);
+          })
+          .finally(() => {
+            isTransitioningRef.current = false;
+          });
       } else {
         isTransitioningRef.current = false;
       }
+    } else {
+      isTransitioningRef.current = false;
+    }
 
-      // Precarga la pista subsiguiente en el canal que acaba de quedar libre
-      if (currentAudio && afterNextTrack?.src && list.length > 1) {
-        window.setTimeout(() => {
-          currentAudio.src = afterNextTrack.src;
-          currentAudio.load();
-        }, 400);
-      }
-    },
-    []
-  );
+    if (currentAudio && afterNextTrack?.src && list.length > 1) {
+      window.setTimeout(() => {
+        currentAudio.src = afterNextTrack.src;
+        currentAudio.load();
+      }, 400);
+    }
+  }, []);
 
   const handleNextTrack = useCallback(() => {
     switchToNextDeck(isPlayingRef.current);
   }, [switchToNextDeck]);
 
-  // Controla Play / Pausa manual
   useEffect(() => {
     const primary = getDeckAudio(activeDeckRef.current);
     const standby = getDeckAudio(activeDeckRef.current === "A" ? "B" : "A");
@@ -368,7 +423,6 @@ export function BottomAppDock({
     });
   }, [isRadioPlaying, onToggleRadio]);
 
-  // Actualiza metadatos y controles en pantalla de bloqueo
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !currentTrack) {
       return;
@@ -395,7 +449,6 @@ export function BottomAppDock({
     });
   }, [currentTrack, onToggleRadio, switchToNextDeck]);
 
-  // Dispara el cambio 0.35s antes del final para que el SO móvil no cierre la sesión de audio
   const handleTimeUpdate = (deck: "A" | "B") => {
     if (activeDeckRef.current !== deck || !isPlayingRef.current) return;
     const audio = getDeckAudio(deck);
