@@ -196,14 +196,14 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
           <img
             src="/icon-192.png"
             alt="Logo Mi Publiciudad"
-            className="h-9 w-9 shrink-0 rounded-xl shadow-xs"
+            className="h-10 w-10 shrink-0 rounded-xl shadow-xs"
           />
           <div className="min-w-0 leading-tight">
-            <span className="block truncate font-display text-sm font-extrabold tracking-tight text-navy-foreground sm:text-base md:text-lg">
+            <span className="block truncate font-display text-base font-extrabold tracking-tight text-navy-foreground sm:text-lg md:text-xl">
               Mi Publiciudad
             </span>
             <span className="block truncate text-[10px] font-medium text-reward/90">
-              Comunidad de Negocios · Puebla y Tlaxcala
+              Comunidad de emprendimientos locales
             </span>
           </div>
         </a>
@@ -211,17 +211,17 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
         <nav aria-label="Navegación principal" className="hidden items-center gap-6 md:flex">
           <button
             type="button"
-            onClick={() => onNavigateSection("directorio")}
-            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
-          >
-            Comunidad Local
-          </button>
-          <button
-            type="button"
             onClick={() => onNavigateSection("juega-y-gana")}
             className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
           >
-            Juega y Gana
+            Zona de Juegos
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("directorio")}
+            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
+          >
+            Recomendados
           </button>
           <button
             type="button"
@@ -312,11 +312,7 @@ export function BottomAppDock({
   onToggleRadio,
   radioHighlighted,
 }: BottomAppDockProps) {
-  const audioARef = useRef<HTMLAudioElement | null>(null);
-  const audioBRef = useRef<HTMLAudioElement | null>(null);
-  const activeDeckRef = useRef<"A" | "B">("A");
-  const isTransitioningRef = useRef<boolean>(false);
-  const pendingSeekRef = useRef<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const fallbackPlaylist: RadioTrack[] =
     RADIO_PLAYLIST.length > 0
@@ -339,33 +335,6 @@ export function BottomAppDock({
   playlistRef.current = playlist;
   trackIndexRef.current = trackIndex;
   isPlayingRef.current = isRadioPlaying;
-
-  const getDeckAudio = (deck: "A" | "B") =>
-    deck === "A" ? audioARef.current : audioBRef.current;
-
-  const syncDecks = useCallback((list: QueueItem[], idx: number, activeDeck: "A" | "B") => {
-    if (list.length === 0) return;
-
-    const current = list[idx % list.length];
-    const next = list[(idx + 1) % list.length];
-
-    const primary = getDeckAudio(activeDeck);
-    const standby = getDeckAudio(activeDeck === "A" ? "B" : "A");
-
-    if (primary && current?.src && !primary.src.endsWith(encodeURI(current.src))) {
-      primary.src = current.src;
-      primary.load();
-    }
-
-    if (standby && next?.src && list.length > 1 && !standby.src.endsWith(encodeURI(next.src))) {
-      standby.src = next.src;
-      standby.load();
-    }
-  }, []);
-
-  useEffect(() => {
-    syncDecks(playlist, trackIndex, activeDeckRef.current);
-  }, [playlist, trackIndex, syncDecks]);
 
   useEffect(() => {
     if (!RADIO_SHEET_CSV_URL) return;
@@ -394,9 +363,7 @@ export function BottomAppDock({
         if (!isPlayingRef.current) {
           const livePos = getLiveBroadcastPosition(broadcastQueue.length);
           trackIndexRef.current = livePos.index;
-          pendingSeekRef.current = livePos.offsetSeconds;
           setTrackIndex(livePos.index);
-          syncDecks(broadcastQueue, livePos.index, activeDeckRef.current);
         }
       }
     });
@@ -404,124 +371,66 @@ export function BottomAppDock({
     return () => {
       cancelled = true;
     };
-  }, [syncDecks]);
+  }, []);
 
   const currentTrack = playlist[trackIndex];
 
-  const switchToNextDeck = useCallback((shouldPlay: boolean) => {
+  const playTrackAtIndex = useCallback((idx: number, offsetSeconds = 0) => {
     const list = playlistRef.current;
-    if (list.length === 0 || isTransitioningRef.current) return;
+    const audio = audioRef.current;
+    if (list.length === 0 || !audio) return;
 
-    isTransitioningRef.current = true;
-    pendingSeekRef.current = null;
+    const safeIdx = ((idx % list.length) + list.length) % list.length;
+    const item = list[safeIdx];
+    if (!item?.src) return;
 
-    const currentDeck = activeDeckRef.current;
-    const nextDeck: "A" | "B" = currentDeck === "A" ? "B" : "A";
-    const currentAudio = getDeckAudio(currentDeck);
-    const nextAudio = getDeckAudio(nextDeck);
+    trackIndexRef.current = safeIdx;
+    setTrackIndex(safeIdx);
 
-    const nextIdx = (trackIndexRef.current + 1) % list.length;
-    const nextTrack = list[nextIdx];
-    const afterNextTrack = list[(nextIdx + 1) % list.length];
+    audio.src = item.src;
+    audio.load();
 
-    if (currentAudio) {
-      currentAudio.pause();
-      currentAudio.currentTime = 0;
-    }
-
-    activeDeckRef.current = nextDeck;
-    trackIndexRef.current = nextIdx;
-    setTrackIndex(nextIdx);
-
-    if (nextAudio && nextTrack?.src) {
-      if (!nextAudio.src || !nextAudio.src.endsWith(encodeURI(nextTrack.src))) {
-        nextAudio.src = nextTrack.src;
-        nextAudio.load();
-      }
-
-      if (shouldPlay) {
-        if ("mediaSession" in navigator) {
-          navigator.mediaSession.playbackState = "playing";
+    if (offsetSeconds > 0 && !item.isSpot) {
+      const handleMeta = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > offsetSeconds + 8) {
+          audio.currentTime = offsetSeconds;
         }
-        void nextAudio
-          .play()
-          .catch(() => {
-            window.setTimeout(() => {
-              void nextAudio.play().catch(() => {});
-            }, 150);
-          })
-          .finally(() => {
-            isTransitioningRef.current = false;
-          });
-      } else {
-        isTransitioningRef.current = false;
-      }
-    } else {
-      isTransitioningRef.current = false;
-    }
-
-    if (currentAudio && afterNextTrack?.src && list.length > 1) {
-      window.setTimeout(() => {
-        currentAudio.src = afterNextTrack.src;
-        currentAudio.load();
-      }, 400);
-    }
-  }, []);
-
-  const handleNextTrack = useCallback(() => {
-    switchToNextDeck(isPlayingRef.current);
-  }, [switchToNextDeck]);
-
-  const syncToLiveClockAndPlay = useCallback(() => {
-    const list = playlistRef.current;
-    if (list.length === 0) return;
-
-    const livePos = getLiveBroadcastPosition(list.length);
-    const liveTrack = list[livePos.index];
-    const primary = getDeckAudio(activeDeckRef.current);
-    if (!primary || !liveTrack?.src) return;
-
-    trackIndexRef.current = livePos.index;
-    setTrackIndex(livePos.index);
-
-    if (!primary.src || !primary.src.endsWith(encodeURI(liveTrack.src))) {
-      primary.src = liveTrack.src;
-      primary.load();
-    }
-
-    const applySeek = () => {
-      if (
-        !liveTrack.isSpot &&
-        Number.isFinite(primary.duration) &&
-        primary.duration > livePos.offsetSeconds + 8
-      ) {
-        primary.currentTime = livePos.offsetSeconds;
-      }
-    };
-
-    if (primary.readyState >= 1) {
-      applySeek();
-    } else {
-      primary.addEventListener("loadedmetadata", applySeek, { once: true });
+      };
+      audio.addEventListener("loadedmetadata", handleMeta, { once: true });
     }
 
     if ("mediaSession" in navigator) {
       navigator.mediaSession.playbackState = "playing";
     }
 
-    void primary.play().catch(() => {
-      onToggleRadio();
+    void audio.play().catch(() => {
+      // Reintento inmediato si el navegador tardó en cargar el buffer
+      void audio.play().catch(() => {});
     });
-  }, [onToggleRadio]);
+  }, []);
+
+  const advanceToNextTrack = useCallback(() => {
+    const list = playlistRef.current;
+    if (list.length === 0) return;
+    const nextIdx = (trackIndexRef.current + 1) % list.length;
+    playTrackAtIndex(nextIdx, 0);
+  }, [playTrackAtIndex]);
+
+  const handleNextTrack = useCallback(() => {
+    const list = playlistRef.current;
+    if (list.length === 0) return;
+    const nextIdx = (trackIndexRef.current + 1) % list.length;
+    if (isPlayingRef.current) {
+      playTrackAtIndex(nextIdx, 0);
+    } else {
+      trackIndexRef.current = nextIdx;
+      setTrackIndex(nextIdx);
+    }
+  }, [playTrackAtIndex]);
 
   useEffect(() => {
-    const primary = getDeckAudio(activeDeckRef.current);
-    const standby = getDeckAudio(activeDeckRef.current === "A" ? "B" : "A");
-    if (!primary) return;
-
-    if (standby) {
-      standby.pause();
-    }
+    const audio = audioRef.current;
+    if (!audio) return;
 
     try {
       window.localStorage.setItem(RADIO_WAS_PLAYING_KEY, isRadioPlaying ? "1" : "0");
@@ -530,15 +439,16 @@ export function BottomAppDock({
     }
 
     if (!isRadioPlaying) {
-      primary.pause();
+      audio.pause();
       if ("mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "paused";
       }
       return;
     }
 
-    syncToLiveClockAndPlay();
-  }, [isRadioPlaying, syncToLiveClockAndPlay]);
+    const livePos = getLiveBroadcastPosition(playlistRef.current.length);
+    playTrackAtIndex(livePos.index, livePos.offsetSeconds);
+  }, [isRadioPlaying, playTrackAtIndex]);
 
   useEffect(() => {
     const tryResumeOnReconnect = () => {
@@ -553,12 +463,13 @@ export function BottomAppDock({
 
       if (!shouldBePlaying) return;
 
-      const primary = getDeckAudio(activeDeckRef.current);
-      if (primary && primary.paused) {
+      const audio = audioRef.current;
+      if (audio && audio.paused) {
         if (!isPlayingRef.current) {
           onToggleRadio();
         } else {
-          syncToLiveClockAndPlay();
+          const livePos = getLiveBroadcastPosition(playlistRef.current.length);
+          playTrackAtIndex(livePos.index, livePos.offsetSeconds);
         }
       }
     };
@@ -576,7 +487,7 @@ export function BottomAppDock({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       navigator.mediaDevices?.removeEventListener?.("devicechange", tryResumeOnReconnect);
     };
-  }, [onToggleRadio, syncToLiveClockAndPlay]);
+  }, [onToggleRadio, playTrackAtIndex]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !currentTrack) {
@@ -586,7 +497,7 @@ export function BottomAppDock({
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.isSpot ? `📢 ${currentTrack.title}` : currentTrack.title,
       artist: currentTrack.artist || "Radio Mi Publiciudad",
-      album: "Comunidad de Negocios · Puebla y Tlaxcala",
+      album: "Comunidad de emprendimientos locales",
       artwork: [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -597,26 +508,17 @@ export function BottomAppDock({
       if (!isPlayingRef.current) {
         onToggleRadio();
       } else {
-        syncToLiveClockAndPlay();
+        const livePos = getLiveBroadcastPosition(playlistRef.current.length);
+        playTrackAtIndex(livePos.index, livePos.offsetSeconds);
       }
     });
     navigator.mediaSession.setActionHandler("pause", () => {
       if (isPlayingRef.current) onToggleRadio();
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
-      switchToNextDeck(true);
+      advanceToNextTrack();
     });
-  }, [currentTrack, onToggleRadio, switchToNextDeck, syncToLiveClockAndPlay]);
-
-  const handleTimeUpdate = (deck: "A" | "B") => {
-    if (activeDeckRef.current !== deck || !isPlayingRef.current) return;
-    const audio = getDeckAudio(deck);
-    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
-
-    if (audio.duration - audio.currentTime <= 0.35) {
-      switchToNextDeck(true);
-    }
-  };
+  }, [currentTrack, onToggleRadio, advanceToNextTrack, playTrackAtIndex]);
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
@@ -628,28 +530,15 @@ export function BottomAppDock({
           }`}
         >
           <audio
-            ref={audioARef}
-            onTimeUpdate={() => handleTimeUpdate("A")}
+            ref={audioRef}
             onEnded={() => {
-              if (activeDeckRef.current === "A") switchToNextDeck(true);
-            }}
-            onError={() => {
-              if (activeDeckRef.current === "A" && isPlayingRef.current) {
-                switchToNextDeck(true);
+              if (isPlayingRef.current) {
+                advanceToNextTrack();
               }
             }}
-            preload="auto"
-            playsInline
-          />
-          <audio
-            ref={audioBRef}
-            onTimeUpdate={() => handleTimeUpdate("B")}
-            onEnded={() => {
-              if (activeDeckRef.current === "B") switchToNextDeck(true);
-            }}
             onError={() => {
-              if (activeDeckRef.current === "B" && isPlayingRef.current) {
-                switchToNextDeck(true);
+              if (isPlayingRef.current) {
+                advanceToNextTrack();
               }
             }}
             preload="auto"
@@ -723,7 +612,7 @@ export function BottomAppDock({
                     ? currentTrack.isSpot
                       ? `📢 ${currentTrack.title}`
                       : `🎵 ${currentTrack.title} (${trackIndex + 1}/${playlist.length})`
-                    : "Comunidad de Negocios · Puebla y Tlaxcala"}
+                    : "Comunidad de emprendimientos locales"}
                 </p>
                 <a
                   href={RADIO_SPONSOR_WHATSAPP_URL}
