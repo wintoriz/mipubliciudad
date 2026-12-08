@@ -125,6 +125,11 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="es">
       <head>
         <HeadContent />
+        <script
+  dangerouslySetInnerHTML={{
+    __html: `if ("serviceWorker" in navigator) { window.addEventListener("load", function() { navigator.serviceWorker.register("/sw.js").catch(function(){}); }); }`,
+  }}
+/>
       </head>
       <body>
         {children}
