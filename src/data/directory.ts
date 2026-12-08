@@ -37,12 +37,12 @@ export interface LocalBusiness {
   isVip?: boolean;
 }
 
-export const B2B_WHATSAPP_NUMBER = "522211620366";
+export const B2B_WHATSAPP_NUMBER = "522223881886";
 export const B2B_WHATSAPP_URL =
-  "https://wa.me/522211620366?text=Hola,%20me%20interesa%20anunciar%20mi%20negocio%20en%20Mi%20Publiciudad";
+  "https://wa.me/522223881886?text=Hola,%20me%20interesa%20sumar%20mi%20negocio%20a%20la%20comunidad%20de%20Mi%20Publiciudad";
 
 export const RADIO_SPONSOR_WHATSAPP_URL =
-  "https://wa.me/522211620366?text=Hola,%20me%20interesa%20patrocinar%20un%20espacio%20en%20Radio%20Mi%20Publiciudad";
+  "https://wa.me/522223881886?text=Hola,%20me%20interesa%20patrocinar%20un%20espacio%20en%20Radio%20Mi%20Publiciudad";
 
 export const BUSINESSES: readonly LocalBusiness[] = [
   {
@@ -58,7 +58,7 @@ export const BUSINESSES: readonly LocalBusiness[] = [
     address: "Av. Morelos 412, Centro, San Pedro Cholula, Pue.",
     neighborhood: "A 2 calles del Zócalo de Cholula",
     hours: "Mar a Dom · 13:00 – 22:30",
-    whatsappPhone: "522211620366",
+    whatsappPhone: "522223881886",
     coverImage: snackAttackImg,
     gallery: [
       { src: snackAttackImg, caption: "Combo Boneless + Malteada de Churro" },
@@ -80,7 +80,7 @@ export const BUSINESSES: readonly LocalBusiness[] = [
     address: "Calle 6 Poniente 218, Barrio de Santiago Mixquitla, Cholula",
     neighborhood: "Zona Santiago Mixquitla, San Pedro Cholula",
     hours: "Lun a Sáb · 08:30 – 20:00",
-    whatsappPhone: "522211620366",
+    whatsappPhone: "522223881886",
     coverImage: edukinglishImg,
     gallery: [
       { src: edukinglishImg, caption: "Aulas interactivas de grupos reducidos" },
@@ -102,7 +102,7 @@ export const BUSINESSES: readonly LocalBusiness[] = [
     address: "Portal Guerrero 15, Centro, San Pedro Cholula, Pue.",
     neighborhood: "Frente al Parque Soria y Los Portales",
     hours: "Lun a Dom · 07:30 – 21:00",
-    whatsappPhone: "522211620366",
+    whatsappPhone: "522223881886",
     coverImage: cafePortalImg,
     gallery: [
       { src: cafePortalImg, caption: "Latte de la Sierra y concha tibia" },
@@ -124,7 +124,7 @@ export const BUSINESSES: readonly LocalBusiness[] = [
     address: "Blvd. Forjadores 1204, Local 4, San Pedro Cholula, Pue.",
     neighborhood: "Corredor Blvd. Forjadores · Estacionamiento propio",
     hours: "Lun a Sáb · 09:00 – 19:30",
-    whatsappPhone: "522211620366",
+    whatsappPhone: "522223881886",
     coverImage: dentalSonrisaImg,
     gallery: [
       { src: dentalSonrisaImg, caption: "Consultorio equipado con tecnología digital" },
@@ -146,7 +146,7 @@ export const BUSINESSES: readonly LocalBusiness[] = [
     address: "Av. Miguel Alemán 308, Barrio de San Miguel Tianguisnahuitl",
     neighborhood: "A 3 minutos de la UDLAP y el Centro",
     hours: "Lun a Sáb · 08:00 – 20:00",
-    whatsappPhone: "522211620366",
+    whatsappPhone: "522223881886",
     coverImage: papeleriaPiramideImg,
     gallery: [
       { src: papeleriaPiramideImg, caption: "Plumones, cuadernos y materiales creativos" },
@@ -168,7 +168,7 @@ export const BUSINESSES: readonly LocalBusiness[] = [
     address: "Calz. Guadalupe 820, San Cristóbal Tepontla, Cholula, Pue.",
     neighborhood: "Rumbo al Cerro Zapotecas / Zerezotla",
     hours: "Lun a Sáb · 08:30 – 18:30",
-    whatsappPhone: "522211620366",
+    whatsappPhone: "522223881886",
     coverImage: tallerZerezotlaImg,
     gallery: [
       { src: tallerZerezotlaImg, caption: "Bahía limpia y diagnóstico computarizado" },
