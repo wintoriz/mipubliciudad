@@ -39,6 +39,8 @@ export const RADIO_STREAM_URL = RADIO_PLAYLIST[0]?.src || "";
 export const B2B_INFO_WHATSAPP_URL =
   "https://wa.me/522211620366?text=Hola,%20me%20interesa%20conocer%20los%20planes%20para%20anunciar%20mi%20negocio%20en%20Mi%20Publiciudad";
 
+export const RADIO_SPOTS_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRyDg778jGLh_-QmlE06QEvbu5I8X4egQhzUCWLt8COcR2cKorlCAqXOO4BVdZoBP9cOyuSr6Qq139H/pub?gid=937691702&single=true&output=csv";
+
 export const B2B_STARTING_PRICE_MXN = 99;
 
 export const RADIO_SHEET_CSV_URL =
