@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Gamepad2, Home, Pause, Play, Radio, Search, Share, SkipForward, X } from "lucide-react";
+import { Download, Gamepad2, Home, MoreVertical, Pause, Play, Radio, Search, Share, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
 import {
@@ -22,15 +22,8 @@ interface QueueItem extends RadioTrack {
 }
 
 const SONGS_PER_AD_BREAK = 3;
-
-function shuffleArray<T>(items: T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
+const AVG_TRACK_SECONDS = 185;
+const RADIO_WAS_PLAYING_KEY = "mi_publiciudad_radio_active_v1";
 
 function parseRadioCsv(csvText: string): RadioTrack[] {
   const lines = csvText
@@ -100,25 +93,39 @@ function parseSpotsCsv(csvText: string): QueueItem[] {
 }
 
 function buildBroadcastQueue(songs: RadioTrack[], spots: QueueItem[]): QueueItem[] {
-  const shuffledSongs = shuffleArray(songs);
   if (spots.length === 0) {
-    return shuffledSongs.map((song) => ({ ...song, isSpot: false }));
+    return songs.map((song) => ({ ...song, isSpot: false }));
   }
 
-  const shuffledSpots = shuffleArray(spots);
   const queue: QueueItem[] = [];
   let spotCursor = 0;
 
-  shuffledSongs.forEach((song, index) => {
+  songs.forEach((song, index) => {
     queue.push({ ...song, isSpot: false });
     if ((index + 1) % SONGS_PER_AD_BREAK === 0) {
-      const spot = shuffledSpots[spotCursor % shuffledSpots.length];
+      const spot = spots[spotCursor % spots.length];
       queue.push(spot);
       spotCursor += 1;
     }
   });
 
   return queue;
+}
+
+function getLiveBroadcastPosition(queueLength: number): { index: number; offsetSeconds: number } {
+  if (queueLength <= 0) return { index: 0, offsetSeconds: 0 };
+
+  const now = new Date();
+  const secondsSinceMidnight =
+    now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+
+  const totalCycleSeconds = queueLength * AVG_TRACK_SECONDS;
+  const cyclePosition = secondsSinceMidnight % totalCycleSeconds;
+
+  const index = Math.floor(cyclePosition / AVG_TRACK_SECONDS) % queueLength;
+  const offsetSeconds = cyclePosition % AVG_TRACK_SECONDS;
+
+  return { index, offsetSeconds };
 }
 
 interface TopNavigationProps {
@@ -128,7 +135,7 @@ interface TopNavigationProps {
 export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIos, setIsIos] = useState(false);
-  const [showIosGuide, setShowIosGuide] = useState(false);
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
@@ -143,12 +150,13 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
+      setShowInstallHelp(false);
     };
 
     const handleAppInstalled = () => {
       setIsStandalone(true);
       setDeferredPrompt(null);
-      setShowIosGuide(false);
+      setShowInstallHelp(false);
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
@@ -171,12 +179,8 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
       return;
     }
 
-    if (isIos) {
-      setShowIosGuide((prev) => !prev);
-    }
+    setShowInstallHelp((prev) => !prev);
   };
-
-  const canShowInstallButton = !isStandalone && (Boolean(deferredPrompt) || isIos);
 
   return (
     <header className="sticky top-0 z-30 border-b border-navy-muted/60 bg-navy/95 text-navy-foreground backdrop-blur-md">
@@ -229,7 +233,7 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          {canShowInstallButton ? (
+          {!isStandalone ? (
             <button
               type="button"
               onClick={() => void handleInstallClick()}
@@ -247,25 +251,34 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
             asChild
           >
             <a href={B2B_WHATSAPP_URL} target="_blank" rel="noreferrer">
-              {canShowInstallButton ? "Únete" : "Súmate a la Red"}
+              {!isStandalone ? "Únete" : "Súmate a la Red"}
             </a>
           </Button>
         </div>
       </div>
 
-      {showIosGuide ? (
+      {showInstallHelp ? (
         <div className="border-t border-navy-muted bg-navy-muted px-4 py-3 text-xs text-navy-foreground">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-            <p className="leading-relaxed">
-              📲 Para instalar en iPhone: toca el ícono{" "}
-              <Share className="mx-0.5 inline h-3.5 w-3.5 text-reward" />{" "}
-              <strong>Compartir</strong> abajo en Safari y selecciona{" "}
-              <strong>Agregar a inicio</strong>.
-            </p>
+            {isIos ? (
+              <p className="leading-relaxed">
+                📲 Para instalar en iPhone: toca el ícono{" "}
+                <Share className="mx-0.5 inline h-3.5 w-3.5 text-reward" />{" "}
+                <strong>Compartir</strong> abajo en Safari y selecciona{" "}
+                <strong>Agregar a inicio</strong>.
+              </p>
+            ) : (
+              <p className="leading-relaxed">
+                📲 Para instalar en Android: toca el menú{" "}
+                <MoreVertical className="mx-0.5 inline h-3.5 w-3.5 text-reward" />{" "}
+                <strong>(3 puntos)</strong> arriba a la derecha en Chrome y elige{" "}
+                <strong>Agregar a pantalla principal</strong> o <strong>Instalar aplicación</strong>.
+              </p>
+            )}
             <button
               type="button"
-              onClick={() => setShowIosGuide(false)}
-              aria-label="Cerrar instrucciones de iPhone"
+              onClick={() => setShowInstallHelp(false)}
+              aria-label="Cerrar instrucciones de instalación"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy text-navy-foreground/80 cursor-pointer"
             >
               <X className="h-4 w-4" />
@@ -303,8 +316,7 @@ export function BottomAppDock({
   const audioBRef = useRef<HTMLAudioElement | null>(null);
   const activeDeckRef = useRef<"A" | "B">("A");
   const isTransitioningRef = useRef<boolean>(false);
-
-  const [trackIndex, setTrackIndex] = useState(0);
+  const pendingSeekRef = useRef<number | null>(null);
 
   const fallbackPlaylist: RadioTrack[] =
     RADIO_PLAYLIST.length > 0
@@ -315,6 +327,9 @@ export function BottomAppDock({
 
   const [playlist, setPlaylist] = useState<QueueItem[]>(() =>
     buildBroadcastQueue(fallbackPlaylist, []),
+  );
+  const [trackIndex, setTrackIndex] = useState<number>(() =>
+    getLiveBroadcastPosition(fallbackPlaylist.length).index,
   );
 
   const playlistRef = useRef<QueueItem[]>(playlist);
@@ -377,9 +392,11 @@ export function BottomAppDock({
         playlistRef.current = broadcastQueue;
         setPlaylist(broadcastQueue);
         if (!isPlayingRef.current) {
-          trackIndexRef.current = 0;
-          setTrackIndex(0);
-          syncDecks(broadcastQueue, 0, activeDeckRef.current);
+          const livePos = getLiveBroadcastPosition(broadcastQueue.length);
+          trackIndexRef.current = livePos.index;
+          pendingSeekRef.current = livePos.offsetSeconds;
+          setTrackIndex(livePos.index);
+          syncDecks(broadcastQueue, livePos.index, activeDeckRef.current);
         }
       }
     });
@@ -396,6 +413,7 @@ export function BottomAppDock({
     if (list.length === 0 || isTransitioningRef.current) return;
 
     isTransitioningRef.current = true;
+    pendingSeekRef.current = null;
 
     const currentDeck = activeDeckRef.current;
     const nextDeck: "A" | "B" = currentDeck === "A" ? "B" : "A";
@@ -454,6 +472,48 @@ export function BottomAppDock({
     switchToNextDeck(isPlayingRef.current);
   }, [switchToNextDeck]);
 
+  const syncToLiveClockAndPlay = useCallback(() => {
+    const list = playlistRef.current;
+    if (list.length === 0) return;
+
+    const livePos = getLiveBroadcastPosition(list.length);
+    const liveTrack = list[livePos.index];
+    const primary = getDeckAudio(activeDeckRef.current);
+    if (!primary || !liveTrack?.src) return;
+
+    trackIndexRef.current = livePos.index;
+    setTrackIndex(livePos.index);
+
+    if (!primary.src || !primary.src.endsWith(encodeURI(liveTrack.src))) {
+      primary.src = liveTrack.src;
+      primary.load();
+    }
+
+    const applySeek = () => {
+      if (
+        !liveTrack.isSpot &&
+        Number.isFinite(primary.duration) &&
+        primary.duration > livePos.offsetSeconds + 8
+      ) {
+        primary.currentTime = livePos.offsetSeconds;
+      }
+    };
+
+    if (primary.readyState >= 1) {
+      applySeek();
+    } else {
+      primary.addEventListener("loadedmetadata", applySeek, { once: true });
+    }
+
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = "playing";
+    }
+
+    void primary.play().catch(() => {
+      onToggleRadio();
+    });
+  }, [onToggleRadio]);
+
   useEffect(() => {
     const primary = getDeckAudio(activeDeckRef.current);
     const standby = getDeckAudio(activeDeckRef.current === "A" ? "B" : "A");
@@ -461,6 +521,12 @@ export function BottomAppDock({
 
     if (standby) {
       standby.pause();
+    }
+
+    try {
+      window.localStorage.setItem(RADIO_WAS_PLAYING_KEY, isRadioPlaying ? "1" : "0");
+    } catch {
+      // Ignore storage errors
     }
 
     if (!isRadioPlaying) {
@@ -471,25 +537,46 @@ export function BottomAppDock({
       return;
     }
 
-    const activeTrack = playlistRef.current[trackIndexRef.current];
-    if (!activeTrack?.src) {
-      onToggleRadio();
-      return;
-    }
+    syncToLiveClockAndPlay();
+  }, [isRadioPlaying, syncToLiveClockAndPlay]);
 
-    if (!primary.src || !primary.src.endsWith(encodeURI(activeTrack.src))) {
-      primary.src = activeTrack.src;
-      primary.load();
-    }
+  useEffect(() => {
+    const tryResumeOnReconnect = () => {
+      let shouldBePlaying = isPlayingRef.current;
+      try {
+        if (window.localStorage.getItem(RADIO_WAS_PLAYING_KEY) === "1") {
+          shouldBePlaying = true;
+        }
+      } catch {
+        // Ignore storage errors
+      }
 
-    if ("mediaSession" in navigator) {
-      navigator.mediaSession.playbackState = "playing";
-    }
+      if (!shouldBePlaying) return;
 
-    void primary.play().catch(() => {
-      onToggleRadio();
-    });
-  }, [isRadioPlaying, onToggleRadio]);
+      const primary = getDeckAudio(activeDeckRef.current);
+      if (primary && primary.paused) {
+        if (!isPlayingRef.current) {
+          onToggleRadio();
+        } else {
+          syncToLiveClockAndPlay();
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        tryResumeOnReconnect();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    navigator.mediaDevices?.addEventListener?.("devicechange", tryResumeOnReconnect);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      navigator.mediaDevices?.removeEventListener?.("devicechange", tryResumeOnReconnect);
+    };
+  }, [onToggleRadio, syncToLiveClockAndPlay]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !currentTrack) {
@@ -507,7 +594,11 @@ export function BottomAppDock({
     });
 
     navigator.mediaSession.setActionHandler("play", () => {
-      if (!isPlayingRef.current) onToggleRadio();
+      if (!isPlayingRef.current) {
+        onToggleRadio();
+      } else {
+        syncToLiveClockAndPlay();
+      }
     });
     navigator.mediaSession.setActionHandler("pause", () => {
       if (isPlayingRef.current) onToggleRadio();
@@ -515,7 +606,7 @@ export function BottomAppDock({
     navigator.mediaSession.setActionHandler("nexttrack", () => {
       switchToNextDeck(true);
     });
-  }, [currentTrack, onToggleRadio, switchToNextDeck]);
+  }, [currentTrack, onToggleRadio, switchToNextDeck, syncToLiveClockAndPlay]);
 
   const handleTimeUpdate = (deck: "A" | "B") => {
     if (activeDeckRef.current !== deck || !isPlayingRef.current) return;
