@@ -54,20 +54,20 @@ export const Route = createFileRoute("/")({
   ),
   head: () => ({
     meta: [
-      { title: "Mi Publiciudad — Directorio Local, Premios y Radio en Cholula y Puebla" },
+      { title: "Mi Publiciudad — Comunidad de emprendimientos locales" },
       {
         name: "description",
         content:
-          "Descubre comercios locales, promociones exclusivas en San Pedro Cholula y Puebla, escucha Radio Mi Publiciudad en vivo y gana premios jugando.",
+          "Descubre y gana promociones exclusivas en tus comercios locales dentro de tu localidad, escucha Radio Mi Publiciudad en vivo y gana premios jugando.",
       },
       {
         property: "og:title",
-        content: "Mi Publiciudad — Todo lo mejor de Cholula y Puebla",
+        content: "Mi Publiciudad — Lo mejor de tu ciudad al alcance de tu mano",
       },
       {
         property: "og:description",
         content:
-          "Directorio local interactivo, cupones de descuento, Ruleta de Recompensas y radio comunitaria en vivo.",
+          "Descubre y gana promociones exclusivas en tus comercios locales dentro de tu localidad.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -135,7 +135,7 @@ function Index() {
         <section className="relative overflow-hidden bg-navy text-navy-foreground">
           <img
             src={cholulaHeroImg}
-            alt="Atardecer en San Pedro Cholula con la Gran Pirámide y el volcán Popocatépetl"
+            alt="Panorámica de la comunidad de emprendimientos locales Mi Publiciudad"
             className="absolute inset-0 h-full w-full object-cover opacity-55"
           />
           <div
@@ -143,22 +143,22 @@ function Index() {
             className="absolute inset-0 bg-gradient-to-b from-navy/55 via-navy/68 to-navy/95"
           />
 
-          <div className="relative mx-auto max-w-6xl px-4 pt-7 pb-8 md:px-6 md:pt-14 md:pb-14">
+          <div className="relative mx-auto max-w-6xl px-4 pt-6 pb-8 md:px-6 md:pt-12 md:pb-12">
             <p className="inline-flex items-center gap-1.5 rounded-full bg-navy-muted/85 px-3 py-1 text-xs font-semibold text-reward">
               <MapPin className="h-3.5 w-3.5" />
-              San Pedro Cholula y Puebla
+              Comunidad de emprendimientos locales
             </p>
 
-            <h1 className="mt-3 max-w-3xl font-display text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-5xl md:text-6xl">
-              Todo lo mejor de tu ciudad, en un solo lugar (y más divertido).
+            <h1 className="mt-3 max-w-2xl font-display text-2xl font-extrabold leading-[1.15] tracking-tight sm:text-4xl md:text-5xl">
+              Lo mejor de tu ciudad al alcance de tu mano.
             </h1>
 
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-navy-foreground/80 sm:text-base md:text-lg">
-              Descubre comercios locales, promociones exclusivas en Cholula y Puebla, escucha
-              nuestra radio y gana premios jugando.
+            <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-navy-foreground/85 sm:text-base">
+              Descubre y gana promociones exclusivas en tus comercios locales dentro de tu
+              localidad.
             </p>
 
-            <div className="mt-6 max-w-2xl">
+            <div className="mt-5 max-w-2xl">
               <div className="relative flex items-center rounded-2xl bg-card p-1.5 shadow-lg ring-1 ring-border/20">
                 <Search className="ml-3 h-5 w-5 shrink-0 text-muted-foreground" />
                 <input
@@ -167,7 +167,7 @@ function Index() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar cafés, inglés, dentista, boneless..."
-                  aria-label="Buscar comercios o promociones en Cholula y Puebla"
+                  aria-label="Buscar comercios o promociones en tu localidad"
                   className="h-11 w-full bg-transparent px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden"
                 />
                 {searchQuery ? (
@@ -209,6 +209,71 @@ function Index() {
           </div>
         </section>
 
+        <section id="juega-y-gana" className="bg-surface-subtle py-8 md:py-12">
+          <div className="mx-auto max-w-6xl px-4 md:px-6">
+            <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl md:text-3xl">
+              Zona Juega y Gana
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
+              Diviértete descubriendo tu ciudad y desbloquea cupones al instante.
+            </p>
+
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              <div className="app-card flex flex-col justify-between overflow-hidden bg-navy p-5 text-navy-foreground sm:p-6">
+                <div>
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
+                    <Gamepad2 className="h-5 w-5" />
+                  </div>
+                  <h3 className="mt-4 font-display text-xl font-extrabold">Rally Mi Publiciudad</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-navy-foreground/80">
+                    Recorre el tablero local, supera retos rápidos y desbloquea cupones reales en
+                    emprendimientos aliados.
+                  </p>
+                </div>
+                <div className="mt-5">
+                  <Button
+                    variant="reward"
+                    size="lg"
+                    className="h-11 w-full rounded-xl text-sm sm:w-auto"
+                    asChild
+                  >
+                    <a href={RALLY_GAME_URL} target="_blank" rel="noreferrer">
+                      Jugar Ahora
+                      <ArrowRight className="h-4 w-4" />
+                    </a>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="app-card flex flex-col justify-between overflow-hidden bg-primary p-5 text-primary-foreground sm:p-6">
+                <div>
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-reward text-reward-foreground">
+                    <Gift className="h-5 w-5" />
+                  </div>
+                  <h3 className="mt-4 font-display text-xl font-extrabold">
+                    Ruleta de Recompensas
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-primary-foreground/85">
+                    Gira la ruleta una vez y gana descuentos reales como 2x1 en café, 10% en
+                    papelería o una clase muestra gratis.
+                  </p>
+                </div>
+                <div className="mt-5">
+                  <Button
+                    variant="reward"
+                    size="lg"
+                    onClick={() => setWheelOpen(true)}
+                    className="h-11 w-full rounded-xl text-sm sm:w-auto"
+                  >
+                    Girar Ruleta Gratis
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section id="directorio" className="mx-auto max-w-6xl px-4 py-8 md:px-6 md:py-12">
           <div className="flex items-end justify-between gap-3">
             <div>
@@ -217,8 +282,10 @@ function Index() {
               </h2>
               <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
                 {filteredBusinesses.length}{" "}
-                {filteredBusinesses.length === 1 ? "comercio local" : "comercios locales"} en
-                Cholula y Puebla
+                {filteredBusinesses.length === 1
+                  ? "emprendimiento aliado"
+                  : "emprendimientos aliados"}{" "}
+                en tu localidad
                 <span className="md:hidden"> · desliza para explorar</span>
               </p>
             </div>
@@ -313,71 +380,6 @@ function Index() {
               ))}
             </div>
           )}
-        </section>
-
-        <section id="juega-y-gana" className="bg-surface-subtle py-9 md:py-14">
-          <div className="mx-auto max-w-6xl px-4 md:px-6">
-            <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl md:text-3xl">
-              Zona Juega y Gana
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-              Diviértete descubriendo San Pedro Cholula y desbloquea cupones al instante.
-            </p>
-
-            <div className="mt-5 grid gap-4 md:grid-cols-2">
-              <div className="app-card flex flex-col justify-between overflow-hidden bg-navy p-5 text-navy-foreground sm:p-6">
-                <div>
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-                    <Gamepad2 className="h-5 w-5" />
-                  </div>
-                  <h3 className="mt-4 font-display text-xl font-extrabold">Rally Mi Publiciudad</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-navy-foreground/80">
-                    Recorre las casillas de Cholula y Puebla, supera retos rápidos y desbloquea
-                    cupones reales en negocios locales.
-                  </p>
-                </div>
-                <div className="mt-5">
-                  <Button
-                    variant="reward"
-                    size="lg"
-                    className="h-11 w-full rounded-xl text-sm sm:w-auto"
-                    asChild
-                  >
-                    <a href={RALLY_GAME_URL} target="_blank" rel="noreferrer">
-                      Jugar Ahora
-                      <ArrowRight className="h-4 w-4" />
-                    </a>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="app-card flex flex-col justify-between overflow-hidden bg-primary p-5 text-primary-foreground sm:p-6">
-                <div>
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-reward text-reward-foreground">
-                    <Gift className="h-5 w-5" />
-                  </div>
-                  <h3 className="mt-4 font-display text-xl font-extrabold">
-                    Ruleta de Recompensas
-                  </h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-primary-foreground/85">
-                    Gira la ruleta una vez y gana descuentos reales como 2x1 en café, 10% en
-                    papelería o una clase muestra gratis.
-                  </p>
-                </div>
-                <div className="mt-5">
-                  <Button
-                    variant="reward"
-                    size="lg"
-                    onClick={() => setWheelOpen(true)}
-                    className="h-11 w-full rounded-xl text-sm sm:w-auto"
-                  >
-                    Girar Ruleta Gratis
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
         </section>
 
         <B2BSection />
