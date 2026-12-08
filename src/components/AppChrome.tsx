@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
@@ -28,12 +28,10 @@ function parseRadioCsv(csvText: string): RadioTrack[] {
   const tracks: RadioTrack[] = [];
 
   for (let i = 1; i < lines.length; i++) {
-    // Separa columnas CSV respetando comillas dobles de Google Sheets
     const cols = lines[i]
       .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
       .map((cell) => cell.replace(/^"|"$/g, "").trim());
 
-    // Columnas esperadas: id (0), title (1), artist (2), channel (3), url (4)
     const title = cols[1];
     const artist = cols[2];
     const url = cols[4];
@@ -179,7 +177,12 @@ export function BottomAppDock({
   onToggleRadio,
   radioHighlighted,
 }: BottomAppDockProps) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Dos reproductores alternados (A y B) para mantener precargada la siguiente pista en segundo plano
+  const audioARef = useRef<HTMLAudioElement | null>(null);
+  const audioBRef = useRef<HTMLAudioElement | null>(null);
+  const activeDeckRef = useRef<"A" | "B">("A");
+  const isTransitioningRef = useRef<boolean>(false);
+
   const [trackIndex, setTrackIndex] = useState(0);
 
   const fallbackPlaylist: RadioTrack[] =
@@ -191,7 +194,42 @@ export function BottomAppDock({
 
   const [playlist, setPlaylist] = useState<RadioTrack[]>(() => shuffleTracks(fallbackPlaylist));
 
-  // Carga las canciones dinámicamente desde Google Sheets en orden aleatorio
+  const playlistRef = useRef<RadioTrack[]>(playlist);
+  const trackIndexRef = useRef<number>(trackIndex);
+  const isPlayingRef = useRef<boolean>(isRadioPlaying);
+
+  playlistRef.current = playlist;
+  trackIndexRef.current = trackIndex;
+  isPlayingRef.current = isRadioPlaying;
+
+  const getDeckAudio = (deck: "A" | "B") =>
+    deck === "A" ? audioARef.current : audioBRef.current;
+
+  // Precarga la pista actual en el canal activo y la siguiente en el canal en espera
+  const syncDecks = useCallback((list: RadioTrack[], idx: number, activeDeck: "A" | "B") => {
+    if (list.length === 0) return;
+
+    const current = list[idx % list.length];
+    const next = list[(idx + 1) % list.length];
+
+    const primary = getDeckAudio(activeDeck);
+    const standby = getDeckAudio(activeDeck === "A" ? "B" : "A");
+
+    if (primary && current?.src && !primary.src.endsWith(encodeURI(current.src))) {
+      primary.src = current.src;
+      primary.load();
+    }
+
+    if (standby && next?.src && list.length > 1 && !standby.src.endsWith(encodeURI(next.src))) {
+      standby.src = next.src;
+      standby.load();
+    }
+  }, []);
+
+  useEffect(() => {
+    syncDecks(playlist, trackIndex, activeDeckRef.current);
+  }, [playlist, trackIndex, syncDecks]);
+
   useEffect(() => {
     if (!RADIO_SHEET_CSV_URL) return;
 
@@ -203,46 +241,134 @@ export function BottomAppDock({
         if (cancelled) return;
         const sheetTracks = parseRadioCsv(csvText);
         if (sheetTracks.length > 0) {
-          setPlaylist(shuffleTracks(sheetTracks));
-          setTrackIndex(0);
+          const shuffled = shuffleTracks(sheetTracks);
+          playlistRef.current = shuffled;
+          setPlaylist(shuffled);
+          if (!isPlayingRef.current) {
+            trackIndexRef.current = 0;
+            setTrackIndex(0);
+            syncDecks(shuffled, 0, activeDeckRef.current);
+          }
         }
       })
       .catch(() => {
-        // Si falla la red, mantiene automáticamente fallbackPlaylist
+        // Mantiene fallbackPlaylist si falla la red
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [syncDecks]);
 
   const currentTrack = playlist[trackIndex];
 
-  const handleNextTrack = () => {
-    if (playlist.length <= 1) return;
-    setTrackIndex((prev) => (prev + 1) % playlist.length);
-  };
+  const switchToNextDeck = useCallback(
+    (shouldPlay: boolean) => {
+      const list = playlistRef.current;
+      if (list.length === 0 || isTransitioningRef.current) return;
 
+      isTransitioningRef.current = true;
+
+      const currentDeck = activeDeckRef.current;
+      const nextDeck: "A" | "B" = currentDeck === "A" ? "B" : "A";
+      const currentAudio = getDeckAudio(currentDeck);
+      const nextAudio = getDeckAudio(nextDeck);
+
+      const nextIdx = (trackIndexRef.current + 1) % list.length;
+      const nextTrack = list[nextIdx];
+      const afterNextTrack = list[(nextIdx + 1) % list.length];
+
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+      }
+
+      activeDeckRef.current = nextDeck;
+      trackIndexRef.current = nextIdx;
+      setTrackIndex(nextIdx);
+
+      if (nextAudio && nextTrack?.src) {
+        if (!nextAudio.src || !nextAudio.src.endsWith(encodeURI(nextTrack.src))) {
+          nextAudio.src = nextTrack.src;
+          nextAudio.load();
+        }
+
+        if (shouldPlay) {
+          if ("mediaSession" in navigator) {
+            navigator.mediaSession.playbackState = "playing";
+          }
+          void nextAudio
+            .play()
+            .catch(() => {
+              // Reintento inmediato si el navegador móvil pausó el primer intento
+              window.setTimeout(() => {
+                void nextAudio.play().catch(() => {});
+              }, 150);
+            })
+            .finally(() => {
+              isTransitioningRef.current = false;
+            });
+        } else {
+          isTransitioningRef.current = false;
+        }
+      } else {
+        isTransitioningRef.current = false;
+      }
+
+      // Precarga la pista subsiguiente en el canal que acaba de quedar libre
+      if (currentAudio && afterNextTrack?.src && list.length > 1) {
+        window.setTimeout(() => {
+          currentAudio.src = afterNextTrack.src;
+          currentAudio.load();
+        }, 400);
+      }
+    },
+    []
+  );
+
+  const handleNextTrack = useCallback(() => {
+    switchToNextDeck(isPlayingRef.current);
+  }, [switchToNextDeck]);
+
+  // Controla Play / Pausa manual
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+    const primary = getDeckAudio(activeDeckRef.current);
+    const standby = getDeckAudio(activeDeckRef.current === "A" ? "B" : "A");
+    if (!primary) return;
+
+    if (standby) {
+      standby.pause();
+    }
 
     if (!isRadioPlaying) {
-      audio.pause();
+      primary.pause();
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.playbackState = "paused";
+      }
       return;
     }
 
-    if (!currentTrack?.src) {
+    const activeTrack = playlistRef.current[trackIndexRef.current];
+    if (!activeTrack?.src) {
       onToggleRadio();
       return;
     }
 
-    void audio.play().catch(() => {
+    if (!primary.src || !primary.src.endsWith(encodeURI(activeTrack.src))) {
+      primary.src = activeTrack.src;
+      primary.load();
+    }
+
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.playbackState = "playing";
+    }
+
+    void primary.play().catch(() => {
       onToggleRadio();
     });
-  }, [isRadioPlaying, currentTrack, onToggleRadio]);
+  }, [isRadioPlaying, onToggleRadio]);
 
-  // Configura controles en pantalla de bloqueo y reproducción en segundo plano
+  // Actualiza metadatos y controles en pantalla de bloqueo
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !currentTrack) {
       return;
@@ -259,15 +385,26 @@ export function BottomAppDock({
     });
 
     navigator.mediaSession.setActionHandler("play", () => {
-      if (!isRadioPlaying) onToggleRadio();
+      if (!isPlayingRef.current) onToggleRadio();
     });
     navigator.mediaSession.setActionHandler("pause", () => {
-      if (isRadioPlaying) onToggleRadio();
+      if (isPlayingRef.current) onToggleRadio();
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
-      handleNextTrack();
+      switchToNextDeck(true);
     });
-  }, [currentTrack, isRadioPlaying, onToggleRadio]);
+  }, [currentTrack, onToggleRadio, switchToNextDeck]);
+
+  // Dispara el cambio 0.35s antes del final para que el SO móvil no cierre la sesión de audio
+  const handleTimeUpdate = (deck: "A" | "B") => {
+    if (activeDeckRef.current !== deck || !isPlayingRef.current) return;
+    const audio = getDeckAudio(deck);
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+
+    if (audio.duration - audio.currentTime <= 0.35) {
+      switchToNextDeck(true);
+    }
+  };
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
@@ -279,10 +416,32 @@ export function BottomAppDock({
           }`}
         >
           <audio
-            ref={audioRef}
-            src={currentTrack?.src || undefined}
-            onEnded={handleNextTrack}
-            preload="metadata"
+            ref={audioARef}
+            onTimeUpdate={() => handleTimeUpdate("A")}
+            onEnded={() => {
+              if (activeDeckRef.current === "A") switchToNextDeck(true);
+            }}
+            onError={() => {
+              if (activeDeckRef.current === "A" && isPlayingRef.current) {
+                switchToNextDeck(true);
+              }
+            }}
+            preload="auto"
+            playsInline
+          />
+          <audio
+            ref={audioBRef}
+            onTimeUpdate={() => handleTimeUpdate("B")}
+            onEnded={() => {
+              if (activeDeckRef.current === "B") switchToNextDeck(true);
+            }}
+            onError={() => {
+              if (activeDeckRef.current === "B" && isPlayingRef.current) {
+                switchToNextDeck(true);
+              }
+            }}
+            preload="auto"
+            playsInline
           />
           <div className="flex items-center gap-2.5 px-3 py-2 md:gap-3 md:px-4 md:py-3">
             <button
