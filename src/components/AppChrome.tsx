@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Gamepad2, Home, Pause, Play, Radio, Search, SkipForward, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
-import { RADIO_PLAYLIST, RADIO_STREAM_URL } from "@/config";
+import { RADIO_PLAYLIST, RADIO_STREAM_URL, type RadioTrack } from "@/config";
 
 export type MobileTabId = "inicio" | "explorar" | "jugar" | "radio";
 
@@ -140,8 +140,14 @@ export function BottomAppDock({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [trackIndex, setTrackIndex] = useState(0);
 
-  const playlist = RADIO_PLAYLIST.length > 0 ? RADIO_PLAYLIST : RADIO_STREAM_URL ? [RADIO_STREAM_URL] : [];
-  const currentTrack = playlist[trackIndex] || "";
+  const playlist: RadioTrack[] =
+    RADIO_PLAYLIST.length > 0
+      ? RADIO_PLAYLIST
+      : RADIO_STREAM_URL
+        ? [{ src: RADIO_STREAM_URL, title: "Radio Mi Publiciudad" }]
+        : [];
+
+  const currentTrack = playlist[trackIndex];
 
   const handleNextTrack = () => {
     if (playlist.length <= 1) return;
@@ -157,7 +163,7 @@ export function BottomAppDock({
       return;
     }
 
-    if (!currentTrack) {
+    if (!currentTrack?.src) {
       onToggleRadio();
       return;
     }
@@ -166,6 +172,33 @@ export function BottomAppDock({
       onToggleRadio();
     });
   }, [isRadioPlaying, currentTrack, onToggleRadio]);
+
+  // Configura controles en pantalla de bloqueo y reproducción en segundo plano
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !currentTrack) {
+      return;
+    }
+
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.artist || "Radio Mi Publiciudad",
+      album: "Cholula · Puebla",
+      artwork: [
+        { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      ],
+    });
+
+    navigator.mediaSession.setActionHandler("play", () => {
+      if (!isRadioPlaying) onToggleRadio();
+    });
+    navigator.mediaSession.setActionHandler("pause", () => {
+      if (isRadioPlaying) onToggleRadio();
+    });
+    navigator.mediaSession.setActionHandler("nexttrack", () => {
+      handleNextTrack();
+    });
+  }, [currentTrack, isRadioPlaying, onToggleRadio]);
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
@@ -178,7 +211,7 @@ export function BottomAppDock({
         >
           <audio
             ref={audioRef}
-            src={currentTrack || undefined}
+            src={currentTrack?.src || undefined}
             onEnded={handleNextTrack}
             preload="metadata"
           />
@@ -246,8 +279,8 @@ export function BottomAppDock({
               </div>
               <div className="mt-0.5 flex items-center justify-between gap-2">
                 <p className="truncate text-[11px] text-navy-foreground/75">
-                  {playlist.length > 1
-                    ? `Pista ${trackIndex + 1} de ${playlist.length} · Entrevistas y Música Local`
+                  {currentTrack
+                    ? `🎵 ${currentTrack.title} (${trackIndex + 1}/${playlist.length})`
                     : "Entrevistas con Emprendedores de Cholula"}
                 </p>
                 <a
