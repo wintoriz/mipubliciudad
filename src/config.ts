@@ -45,3 +45,5 @@ export const B2B_STARTING_PRICE_MXN = 99;
 
 export const RADIO_SHEET_CSV_URL =
   "https://docs.google.com/spreadsheets/d/1NQzK8bEZIrNtjDBGldeujRqNFEXRWxUH5JiEed8n6ug/gviz/tq?tqx=out:csv&sheet=Radio";
+
+export const LIVE_SHOW_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRyDg778jGLh_-QmlE06QEvbu5I8X4egQhzUCWLt8COcR2cKorlCAqXOO4BVdZoBP9cOyuSr6Qq139H/pub?gid=1790622248&single=true&output=csv";
