@@ -1,12 +1,15 @@
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  ExternalLink,
   Gamepad2,
   Gift,
   MapPin,
   MessageCircle,
+  Mic,
+  Radio,
   Search,
   Star,
   Tag,
@@ -18,7 +21,7 @@ import { B2BSection } from "@/components/B2BSection";
 import { BusinessMicrositeSheet } from "@/components/BusinessMicrositeSheet";
 import { RewardWheelSheet } from "@/components/RewardWheelSheet";
 import { Button } from "@/components/ui/button";
-import { RALLY_GAME_URL } from "@/config";
+import { LIVE_SHOW_CSV_URL, RALLY_GAME_URL } from "@/config";
 import {
   buildBusinessWhatsAppUrl,
   CATEGORIES,
@@ -27,6 +30,54 @@ import {
   type LocalBusiness,
 } from "@/data/directory";
 import { fetchLiveBusinesses } from "@/data/liveDirectory";
+
+interface LiveShowConfig {
+  active: boolean;
+  title: string;
+  embedUrl: string;
+  participateUrl: string;
+}
+
+function extractYouTubeEmbedUrl(rawUrl: string): string {
+  const clean = rawUrl.trim();
+  if (!clean) return "";
+
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/live\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+  ];
+
+  for (const regex of patterns) {
+    const match = clean.match(regex);
+    if (match?.[1]) {
+      return `https://www.youtube.com/embed/${match[1]}?autoplay=0&rel=0`;
+    }
+  }
+
+  return "";
+}
+
+function parseLiveShowCsv(csvText: string): LiveShowConfig | null {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length <= 1) return null;
+
+  const cols = lines[1]
+    .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+    .map((cell) => cell.replace(/^"|"$/g, "").trim());
+
+  const status = (cols[0] || "").toUpperCase();
+  const active = status === "SI" || status === "SÍ" || status === "TRUE" || status === "1" || status === "EN VIVO";
+  const title = cols[1] || "Programa en Vivo · Mi Publiciudad";
+  const embedUrl = extractYouTubeEmbedUrl(cols[2] || "");
+  const participateUrl = cols[3] || "";
+
+  if (!active || !embedUrl) return null;
+
+  return { active, title, embedUrl, participateUrl };
+}
 
 const directoryQueryOptions = queryOptions({
   queryKey: ["google-sheet-directory"],
@@ -85,9 +136,32 @@ function Index() {
   const [activeTab, setActiveTab] = useState<MobileTabId>("inicio");
   const [isRadioPlaying, setIsRadioPlaying] = useState(false);
   const [radioHighlighted, setRadioHighlighted] = useState(false);
+  const [liveShow, setLiveShow] = useState<LiveShowConfig | null>(null);
+  const [showLivePlayer, setShowLivePlayer] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const toggleRadio = useCallback(() => setIsRadioPlaying((prev) => !prev), []);
+
+  useEffect(() => {
+    if (!LIVE_SHOW_CSV_URL) return;
+
+    let cancelled = false;
+
+    fetch(LIVE_SHOW_CSV_URL)
+      .then((res) => (res.ok ? res.text() : ""))
+      .then((csvText) => {
+        if (cancelled || !csvText) return;
+        const parsed = parseLiveShowCsv(csvText);
+        setLiveShow(parsed);
+      })
+      .catch(() => {
+        // Ignora si no hay transmisión activa
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filteredBusinesses = filterBusinesses(businesses, searchQuery, selectedCategory);
 
@@ -125,6 +199,11 @@ function Index() {
       setRadioHighlighted(true);
       window.setTimeout(() => setRadioHighlighted(false), 1800);
     }
+  };
+
+  const handleOpenLiveStream = () => {
+    setIsRadioPlaying(false);
+    setShowLivePlayer(true);
   };
 
   return (
@@ -208,6 +287,66 @@ function Index() {
             </div>
           </div>
         </section>
+
+        {liveShow ? (
+          <section id="programa-en-vivo" className="mx-auto max-w-6xl px-4 pt-6 md:px-6 md:pt-8">
+            <div className="overflow-hidden rounded-2xl border-2 border-red-500/70 bg-gradient-to-r from-red-950 via-navy to-navy p-4 text-white shadow-xl sm:p-6">
+              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-2 rounded-full bg-red-600 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white">
+                    <span className="h-2 w-2 rounded-full bg-white animate-ping" />
+                    Transmisión en Vivo Ahora
+                  </div>
+                  <h2 className="mt-2 font-display text-lg font-extrabold leading-snug sm:text-2xl">
+                    {liveShow.title}
+                  </h2>
+                  <p className="mt-1 text-xs text-white/80 sm:text-sm">
+                    Escucha la cabina en vivo, manda tus saludos o participa en las trivias por
+                    cupones al instante.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenLiveStream}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-extrabold text-white shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-red-500 sm:text-sm"
+                  >
+                    <Radio className="h-4 w-4" />
+                    <span>{showLivePlayer ? "Reproductor Abierto" : "Escuchar / Ver en Vivo"}</span>
+                  </button>
+
+                  {liveShow.participateUrl ? (
+                    <a
+                      href={liveShow.participateUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-11 items-center gap-2 rounded-xl border border-reward/50 bg-reward px-4 text-xs font-extrabold text-reward-foreground shadow-md transition-transform active:scale-95 hover:bg-reward/90 sm:text-sm"
+                    >
+                      <Mic className="h-4 w-4" />
+                      <span>Mandar Voz / Participar</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+
+              {showLivePlayer ? (
+                <div className="mt-4 overflow-hidden rounded-xl border border-white/15 bg-black">
+                  <div className="aspect-video w-full">
+                    <iframe
+                      src={liveShow.embedUrl}
+                      title={liveShow.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className="h-full w-full border-0"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         <section id="juega-y-gana" className="bg-surface-subtle py-8 md:py-12">
           <div className="mx-auto max-w-6xl px-4 md:px-6">
