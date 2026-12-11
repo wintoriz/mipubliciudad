@@ -557,4 +557,67 @@ function Index() {
                       loading="lazy"
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute left-3 top-3
+                    <span className="absolute left-3 top-3 rounded-full bg-navy/85 px-2.5 py-1 text-[11px] font-semibold text-navy-foreground backdrop-blur-xs">
+                      {biz.category}
+                    </span>
+                    <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-card/95 px-2.5 py-1 text-xs font-bold text-foreground shadow-xs">
+                      <Star className="h-3.5 w-3.5 fill-reward text-reward" />
+                      {biz.rating.toFixed(1)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-1 flex-col p-4">
+                    <div className="inline-flex w-fit items-center gap-1 rounded-full bg-reward-soft px-2.5 py-1 text-[11px] font-bold text-reward-foreground">
+                      <Tag className="h-3 w-3 text-reward" />
+                      {biz.promoTag}
+                    </div>
+
+                    <h3 className="mt-2.5 font-display text-lg font-bold leading-snug text-foreground">
+                      {biz.name}
+                    </h3>
+                    <p className="mt-1 flex-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                      {biz.shortDescription}
+                    </p>
+
+                    <div className="mt-4 grid grid-cols-2 gap-2">
+                      <Button
+                        variant="whatsapp"
+                        size="sm"
+                        className="h-10 rounded-xl text-xs"
+                        asChild
+                      >
+                        <a href={buildBusinessWhatsAppUrl(biz)} target="_blank" rel="noreferrer">
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          Pedir por WhatsApp
+                        </a>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-10 rounded-xl text-xs font-semibold"
+                        onClick={() => setSelectedBusiness(biz)}
+                      >
+                        Ver Micrositio
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <B2BSection />
+      </main>
+
+      <BusinessMicrositeSheet
+        business={selectedBusiness}
+        onClose={() => setSelectedBusiness(null)}
+      />
+      <RewardWheelSheet open={wheelOpen} onOpenChange={setWheelOpen} />
+
+      {/* 8. Barra inferior limpia */}
+      <BottomAppDock activeTab={activeTab} onSelectTab={handleMobileTab} />
+    </div>
+  );
+}
