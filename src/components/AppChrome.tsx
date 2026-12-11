@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Gamepad2, Home, MoreVertical, Pause, Play, Radio, Search, Share, SkipForward, X } from "lucide-react";
+import {
+  CloudSun,
+  Download,
+  Gamepad2,
+  Home,
+  MoreVertical,
+  Pause,
+  Play,
+  Radio,
+  Search,
+  Share,
+  SkipForward,
+  Volume2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2B_WHATSAPP_URL, RADIO_SPONSOR_WHATSAPP_URL } from "@/data/directory";
 import {
@@ -37,6 +51,11 @@ interface ScheduledBlock {
   items: QueueItem[];
 }
 
+interface LocalWeather {
+  temp: number;
+  label: string;
+}
+
 const SONGS_PER_AD_BREAK = 3;
 const AVG_TRACK_SECONDS = 185;
 const MAX_SKIPS_PER_WINDOW = 3;
@@ -53,6 +72,15 @@ const DAY_NAMES_ES = [
   "viernes",
   "sabado",
 ];
+
+function describeWeatherCode(code: number): string {
+  if (code === 0) return "Despejado";
+  if (code <= 3) return "Parcialmente nublado";
+  if (code <= 48) return "Neblina";
+  if (code <= 67) return "Llovizna";
+  if (code <= 82) return "Lluvia";
+  return "Tormenta";
+}
 
 function normalizeText(value: string): string {
   return value
@@ -173,8 +201,6 @@ function parseScheduleCsv(csvText: string): ScheduledBlock[] {
       .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
       .map((cell) => cell.replace(/^"|"$/g, "").trim());
 
-    // Columnas de Programacion:
-    // 0: dia | 1: hora_inicio | 2: hora_fin | 3: tipo | 4: titulo | 5: channel | 6: parte1_url | 7: parte2_url | 8: parte3_url | 9: spot_url
     const day = normalizeText(cols[0] || "");
     const startMinutes = parseTimeToMinutes(cols[1] || "");
     const endMinutes = parseTimeToMinutes(cols[2] || "");
@@ -305,7 +331,6 @@ function getActiveScheduledBlock(blocks: ScheduledBlock[]): ScheduledBlock | nul
   const today = DAY_NAMES_ES[now.getDay()];
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
 
-  // Prioriza coincidencia exacta del día de la semana sobre "todos"
   const exactDayMatch = blocks.find(
     (b) => b.day === today && currentMinutes >= b.startMinutes && currentMinutes < b.endMinutes,
   );
@@ -406,6 +431,29 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
   const [isIos, setIsIos] = useState(false);
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [weather, setWeather] = useState<LocalWeather | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Coordenadas de San Pedro Cholula / Puebla
+    fetch(
+      "https://api.open-meteo.com/v1/forecast?latitude=19.063&longitude=-98.306&current=temperature_2m,weather_code&timezone=America%2FMexico_City",
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.current) return;
+        const temp = Math.round(Number(data.current.temperature_2m));
+        const code = Number(data.current.weather_code ?? 0);
+        if (Number.isFinite(temp)) {
+          setWeather({ temp, label: describeWeatherCode(code) });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const standalone =
@@ -465,19 +513,33 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
           <img
             src="/icon-192.png"
             alt="Logo Mi Publiciudad"
-            className="h-10 w-10 shrink-0 rounded-xl shadow-xs"
+            className="h-9 w-9 shrink-0 rounded-xl shadow-xs md:h-10 md:w-10"
           />
           <div className="min-w-0 leading-tight">
-            <span className="block truncate font-display text-base font-extrabold tracking-tight text-navy-foreground sm:text-lg md:text-xl">
+            <span className="block truncate font-display text-base font-extrabold tracking-tight text-navy-foreground sm:text-lg">
               Mi Publiciudad
             </span>
-            <span className="block truncate text-[10px] font-medium text-reward/90">
-              Comunidad de emprendimientos locales
-            </span>
+            {weather ? (
+              <span className="inline-flex items-center gap-1 truncate text-[11px] font-medium text-reward">
+                <CloudSun className="h-3 w-3 shrink-0" />
+                Cholula · {weather.temp}°C · {weather.label}
+              </span>
+            ) : (
+              <span className="block truncate text-[10px] font-medium text-reward/90">
+                Comunidad local · Cholula y Puebla
+              </span>
+            )}
           </div>
         </a>
 
         <nav aria-label="Navegación principal" className="hidden items-center gap-6 md:flex">
+          <button
+            type="button"
+            onClick={() => onNavigateSection("radio-local")}
+            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
+          >
+            Radio en Vivo
+          </button>
           <button
             type="button"
             onClick={() => onNavigateSection("juega-y-gana")}
@@ -490,14 +552,7 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
             onClick={() => onNavigateSection("directorio")}
             className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
           >
-            Recomendados
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigateSection("radio-local")}
-            className="text-sm font-medium text-navy-foreground/85 cursor-pointer transition-colors hover:text-reward"
-          >
-            Radio en Vivo
+            Directorio
           </button>
         </nav>
 
@@ -506,21 +561,21 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
             <button
               type="button"
               onClick={() => void handleInstallClick()}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-500 px-3.5 text-xs font-extrabold text-white shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-emerald-400 md:px-4 md:text-sm"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-emerald-500 px-3 text-xs font-extrabold text-white shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-emerald-400 md:h-10 md:px-4 md:text-sm"
             >
-              <Download className="h-4 w-4 shrink-0" />
-              <span>Descargar App</span>
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              <span>App</span>
             </button>
           ) : null}
 
           <Button
             variant="reward"
             size="sm"
-            className="h-10 rounded-full px-3.5 text-xs font-bold md:px-5 md:text-sm"
+            className="h-9 rounded-full px-3.5 text-xs font-bold md:h-10 md:px-5 md:text-sm"
             asChild
           >
             <a href={B2B_WHATSAPP_URL} target="_blank" rel="noreferrer">
-              {!isStandalone ? "Únete" : "Súmate a la Red"}
+              Anúnciate
             </a>
           </Button>
         </div>
@@ -559,28 +614,17 @@ export function TopNavigation({ onNavigateSection }: TopNavigationProps) {
   );
 }
 
-interface BottomAppDockProps {
-  activeTab: MobileTabId;
-  onSelectTab: (tab: MobileTabId) => void;
+interface TopHeroRadioPlayerProps {
   isRadioPlaying: boolean;
   onToggleRadio: () => void;
   radioHighlighted: boolean;
 }
 
-const MOBILE_TABS: readonly { id: MobileTabId; label: string; Icon: typeof Home }[] = [
-  { id: "inicio", label: "Inicio", Icon: Home },
-  { id: "explorar", label: "Explorar", Icon: Search },
-  { id: "jugar", label: "Jugar", Icon: Gamepad2 },
-  { id: "radio", label: "Radio", Icon: Radio },
-];
-
-export function BottomAppDock({
-  activeTab,
-  onSelectTab,
+export function TopHeroRadioPlayer({
   isRadioPlaying,
   onToggleRadio,
   radioHighlighted,
-}: BottomAppDockProps) {
+}: TopHeroRadioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloaderRef = useRef<HTMLAudioElement | null>(null);
 
@@ -736,7 +780,6 @@ export function BottomAppDock({
     [preloadNextInBuffer],
   );
 
-  // Detecta automáticamente cuando empieza o termina una franja horaria (ej. 6:30 AM, 9:00 AM, 7:00 PM)
   useEffect(() => {
     const scheduleWatcher = window.setInterval(() => {
       const blocks = scheduledBlocksRef.current;
@@ -900,7 +943,7 @@ export function BottomAppDock({
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.isSpot ? `📢 ${currentTrack.title}` : currentTrack.title,
       artist: currentTrack.artist || activeShowTitle,
-      album: "Mi Publiciudad · Comunidad de emprendimientos locales",
+      album: "Mi Publiciudad · Radio y Comunidad Local",
       artwork: [
         { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
         { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -929,171 +972,189 @@ export function BottomAppDock({
   }, [currentTrack, activeShowTitle, onToggleRadio, handleManualNextTrack, playTrackAtIndex]);
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none">
-      <div className="mx-auto flex w-full flex-col md:max-w-3xl md:px-4 md:pb-4">
-        <div
-          id="radio-local"
-          className={`pointer-events-auto border-t-2 border-reward/40 bg-navy text-navy-foreground shadow-2xl transition-all md:rounded-2xl md:border app-dock-shadow ${
-            radioHighlighted ? "ring-2 ring-reward" : ""
-          }`}
-        >
-          <audio
-            ref={audioRef}
-            onEnded={() => {
-              if (isPlayingRef.current) {
-                advanceToNextTrack();
-              }
-            }}
-            onError={() => {
-              if (isPlayingRef.current) {
-                advanceToNextTrack();
-              }
-            }}
-            preload="auto"
-            playsInline
-          />
-          <audio ref={preloaderRef} muted preload="auto" />
+    <section
+      id="radio-local"
+      aria-label="Radio Mi Publiciudad en vivo"
+      className="mx-auto max-w-6xl px-3 pt-4 md:px-6 md:pt-6"
+    >
+      <div
+        className={`overflow-hidden rounded-3xl border border-reward/35 bg-gradient-to-br from-navy via-navy to-navy-muted p-4 text-navy-foreground shadow-xl transition-all md:p-6 ${
+          radioHighlighted ? "ring-2 ring-reward" : ""
+        }`}
+      >
+        <audio
+          ref={audioRef}
+          onEnded={() => {
+            if (isPlayingRef.current) {
+              advanceToNextTrack();
+            }
+          }}
+          onError={() => {
+            if (isPlayingRef.current) {
+              advanceToNextTrack();
+            }
+          }}
+          preload="auto"
+          playsInline
+        />
+        <audio ref={preloaderRef} muted preload="auto" />
 
-          {skipNotice ? (
-            <div className="border-b border-reward/30 bg-navy-muted px-4 py-1.5 text-center text-[11px] font-semibold text-reward">
-              {skipNotice}
-            </div>
-          ) : null}
+        {skipNotice ? (
+          <div className="mb-3 rounded-xl border border-reward/30 bg-navy-muted/90 px-3 py-1.5 text-center text-xs font-semibold text-reward">
+            {skipNotice}
+          </div>
+        ) : null}
 
-          <div className="flex items-center gap-3 px-3.5 py-3 md:gap-4 md:px-5 md:py-3.5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3.5 md:gap-4">
             <button
               type="button"
               onClick={onToggleRadio}
-              aria-label={isRadioPlaying ? "Pausar Radio Mi Publiciudad" : "Reproducir Radio Mi Publiciudad"}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg cursor-pointer transition-transform active:scale-95 hover:bg-primary/90"
+              aria-label={
+                isRadioPlaying ? "Pausar Radio Mi Publiciudad" : "Escuchar Radio Mi Publiciudad"
+              }
+              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg cursor-pointer transition-transform active:scale-95 hover:bg-primary/90 md:h-20 md:w-20"
             >
               {isRadioPlaying ? (
-                <Pause className="h-5 w-5 fill-current" />
+                <Pause className="h-8 w-8 fill-current" />
               ) : (
-                <Play className="h-5 w-5 translate-x-0.5 fill-current" />
+                <Play className="h-8 w-8 translate-x-0.5 fill-current" />
               )}
             </button>
 
-            {activeQueue.length > 1 && (
-              <button
-                type="button"
-                onClick={handleManualNextTrack}
-                aria-label={`Siguiente pista (${skipsRemaining} saltos disponibles)`}
-                title={`Siguiente pista (${skipsRemaining} saltos disponibles cada 10 min)`}
-                className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border cursor-pointer transition-colors active:scale-95 ${
-                  skipsRemaining > 0
-                    ? "border-navy-foreground/25 bg-navy-muted/60 text-navy-foreground hover:bg-navy-muted hover:text-reward"
-                    : "border-navy-foreground/10 bg-navy-muted/20 text-navy-foreground/40"
-                }`}
-              >
-                <SkipForward className="h-4 w-4" />
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-reward text-[9px] font-extrabold text-reward-foreground">
-                  {skipsRemaining}
-                </span>
-              </button>
-            )}
-
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-reward/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-reward">
-                  <span className="h-1.5 w-1.5 rounded-full bg-reward animate-pulse" />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-reward/20 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-reward">
+                  <span className="h-2 w-2 rounded-full bg-reward animate-pulse" />
                   {currentTrack?.isSpot
                     ? "Spot Comercial"
                     : currentTrack?.isProgram
                       ? "Podcast"
-                      : "En Vivo"}
+                      : "Señal en Vivo"}
                 </span>
-                <span className="truncate text-xs font-bold text-navy-foreground/90">
+                <span className="truncate text-xs font-bold text-navy-foreground/85 md:text-sm">
                   {currentTrack?.isSpot ? currentTrack.artist : activeShowTitle}
                 </span>
-                <div aria-hidden="true" className="ml-0.5 flex h-3.5 shrink-0 items-end gap-0.5">
+                <div aria-hidden="true" className="flex h-4 shrink-0 items-end gap-0.5">
                   <span
-                    className={`w-0.5 rounded-full bg-reward transition-all ${
+                    className={`w-1 rounded-full bg-reward transition-all ${
                       isRadioPlaying ? "h-full eq-bar" : "h-1.5 opacity-45"
                     }`}
                     style={{ animationDelay: "0ms" }}
                   />
                   <span
-                    className={`w-0.5 rounded-full bg-primary transition-all ${
-                      isRadioPlaying ? "h-full eq-bar" : "h-2.5 opacity-45"
+                    className={`w-1 rounded-full bg-primary transition-all ${
+                      isRadioPlaying ? "h-full eq-bar" : "h-3 opacity-45"
                     }`}
                     style={{ animationDelay: "180ms" }}
                   />
                   <span
-                    className={`w-0.5 rounded-full bg-reward transition-all ${
+                    className={`w-1 rounded-full bg-reward transition-all ${
                       isRadioPlaying ? "h-full eq-bar" : "h-1.5 opacity-45"
                     }`}
                     style={{ animationDelay: "340ms" }}
                   />
                   <span
-                    className={`w-0.5 rounded-full bg-primary transition-all ${
-                      isRadioPlaying ? "h-full eq-bar" : "h-2 opacity-45"
+                    className={`w-1 rounded-full bg-primary transition-all ${
+                      isRadioPlaying ? "h-full eq-bar" : "h-2.5 opacity-45"
                     }`}
                     style={{ animationDelay: "500ms" }}
                   />
                 </div>
               </div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <p className="truncate text-xs font-semibold text-white">
-                  {currentTrack
-                    ? currentTrack.isSpot
-                      ? `📢 ${currentTrack.title}`
-                      : currentTrack.isProgram
-                        ? `🎙️ ${currentTrack.title}`
-                        : `🎵 ${currentTrack.title} (${trackIndex + 1}/${activeQueue.length})`
-                    : "Comunidad de emprendimientos locales"}
-                </p>
-                <a
-                  href={RADIO_SPONSOR_WHATSAPP_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 whitespace-nowrap rounded-full bg-reward/15 px-2 py-0.5 text-[10px] font-bold text-reward hover:bg-reward/25 md:hidden"
-                >
-                  Patrocina
-                </a>
-              </div>
+
+              <h1 className="mt-1.5 truncate font-display text-base font-extrabold text-white sm:text-lg md:text-xl">
+                {currentTrack
+                  ? currentTrack.isSpot
+                    ? `📢 ${currentTrack.title}`
+                    : currentTrack.isProgram
+                      ? `🎙️ ${currentTrack.title}`
+                      : currentTrack.title
+                  : "Radio Mi Publiciudad · Música y Comunidad"}
+              </h1>
+
+              <p className="mt-0.5 truncate text-xs text-navy-foreground/75 md:text-sm">
+                {isRadioPlaying
+                  ? `Sonando ahora · Pista ${trackIndex + 1} de ${activeQueue.length}`
+                  : "Toca Play para escuchar música local, programas y avisos de tu zona"}
+              </p>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2.5 border-t border-white/10 pt-3 sm:justify-end sm:border-t-0 sm:pt-0">
+            {activeQueue.length > 1 ? (
+              <button
+                type="button"
+                onClick={handleManualNextTrack}
+                aria-label={`Siguiente pista (${skipsRemaining} saltos disponibles)`}
+                className={`inline-flex h-11 items-center gap-2 rounded-full border px-4 text-xs font-bold cursor-pointer transition-colors active:scale-95 ${
+                  skipsRemaining > 0
+                    ? "border-white/20 bg-white/10 text-white hover:bg-white/20"
+                    : "border-white/10 bg-white/5 text-white/40"
+                }`}
+              >
+                <SkipForward className="h-4 w-4" />
+                <span>Siguiente ({skipsRemaining})</span>
+              </button>
+            ) : null}
 
             <a
               href={RADIO_SPONSOR_WHATSAPP_URL}
               target="_blank"
               rel="noreferrer"
-              className="hidden shrink-0 whitespace-nowrap rounded-full border border-reward/40 bg-reward/10 px-3.5 py-2 text-xs font-bold text-reward transition-colors hover:bg-reward/20 md:inline-flex"
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-reward px-4 text-xs font-extrabold text-reward-foreground shadow-sm transition-transform active:scale-95 hover:opacity-95"
             >
-              Patrocina este espacio
+              <Volume2 className="h-4 w-4" />
+              <span>Anúnciate en Radio</span>
             </a>
           </div>
         </div>
-
-        <nav
-          aria-label="Barra de navegación móvil"
-          className="pointer-events-auto grid grid-cols-4 border-t border-border bg-card/98 px-2 pt-1.5 backdrop-blur-md safe-pb md:hidden"
-        >
-          {MOBILE_TABS.map(({ id, label, Icon }) => {
-            const isActive = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onSelectTab(id)}
-                aria-current={isActive ? "page" : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
-                  isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
-                    isActive ? "bg-brand-soft text-primary" : "bg-transparent"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
       </div>
-    </div>
+    </section>
+  );
+}
+
+interface BottomAppDockProps {
+  activeTab: MobileTabId;
+  onSelectTab: (tab: MobileTabId) => void;
+}
+
+const MOBILE_TABS: readonly { id: MobileTabId; label: string; Icon: typeof Home }[] = [
+  { id: "inicio", label: "Inicio", Icon: Home },
+  { id: "explorar", label: "Explorar", Icon: Search },
+  { id: "jugar", label: "Jugar", Icon: Gamepad2 },
+  { id: "radio", label: "Radio", Icon: Radio },
+];
+
+export function BottomAppDock({ activeTab, onSelectTab }: BottomAppDockProps) {
+  return (
+    <nav
+      aria-label="Barra de navegación móvil"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-border bg-card/95 px-2 pt-1.5 backdrop-blur-md safe-pb md:hidden"
+    >
+      {MOBILE_TABS.map(({ id, label, Icon }) => {
+        const isActive = activeTab === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onSelectTab(id)}
+            aria-current={isActive ? "page" : undefined}
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+              isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <span
+              className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                isActive ? "bg-brand-soft text-primary" : "bg-transparent"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+            </span>
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </nav>
   );
 }
