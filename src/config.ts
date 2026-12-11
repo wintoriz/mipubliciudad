@@ -50,3 +50,5 @@ export const LIVE_SHOW_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX
 
 export const RADIO_SCHEDULE_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRyDg778jGLh_-QmlE06QEvbu5I8X4egQhzUCWLt8COcR2cKorlCAqXOO4BVdZoBP9cOyuSr6Qq139H/pub?gid=699291704&single=true&output=csv";
 
+export const CAROUSEL_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=1698360336&single=true&output=csv";
+
