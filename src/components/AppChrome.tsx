@@ -60,9 +60,9 @@ interface LocalWeather {
 const SONGS_PER_AD_BREAK = 3;
 const MAX_SKIPS_PER_WINDOW = 3;
 const SKIP_WINDOW_MS = 10 * 60 * 1000;
-const RADIO_WAS_PLAYING_KEY = "mi_publiciudad_radio_active_v2";
-const SKIP_TIMESTAMPS_KEY = "mi_publiciudad_skip_timestamps_v2";
-const PLAYED_SONGS_KEY = "mi_publiciudad_played_songs_v2";
+const RADIO_WAS_PLAYING_KEY = "mi_publiciudad_radio_active_v3";
+const SKIP_TIMESTAMPS_KEY = "mi_publiciudad_skip_timestamps_v3";
+const PLAYED_SONGS_KEY = "mi_publiciudad_played_songs_v3";
 
 const DAY_NAMES_ES = [
   "domingo",
@@ -613,10 +613,10 @@ export function TopHeroRadioPlayer({
   onToggleRadio,
   radioHighlighted,
 }: TopHeroRadioPlayerProps) {
-  const audioARef = useRef<HTMLAudioElement | null>(null);
-  const audioBRef = useRef<HTMLAudioElement | null>(null);
-  const activeDeckRef = useRef<"A" | "B">("A");
-  const keepAliveCtxRef = useRef<AudioContext | null>(null);
+  // Un único <audio> permanente conserva el permiso de reproducción en 2do plano en Android/iOS
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadedBlobRef = useRef<{ src: string; blobUrl: string } | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   const initialSongs: SongLibraryItem[] =
     RADIO_PLAYLIST.length > 0
@@ -655,39 +655,28 @@ export function TopHeroRadioPlayer({
   trackIndexRef.current = trackIndex;
   isPlayingRef.current = isRadioPlaying;
 
-  // Mantiene vivo el hilo de audio del navegador cuando se apaga la pantalla del celular
-  const startBackgroundAudioHeartbeat = useCallback(() => {
-    try {
-      const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
+  // Predescarga la siguiente canción en memoria RAM mientras suena la actual (evita demoras de Archive.org)
+  const prefetchNextAudioInRam = useCallback((list: QueueItem[], currentIdx: number) => {
+    if (list.length <= 1) return;
+    const nextItem = list[(currentIdx + 1) % list.length];
+    if (!nextItem?.src) return;
+    if (preloadedBlobRef.current?.src === nextItem.src) return;
 
-      if (!keepAliveCtxRef.current) {
-        const ctx = new AudioCtx();
-        const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        const gain = ctx.createGain();
-        gain.gain.value = 0.0001;
-        source.connect(gain);
-        gain.connect(ctx.destination);
-        source.start();
-        keepAliveCtxRef.current = ctx;
-      } else if (keepAliveCtxRef.current.state === "suspended") {
-        void keepAliveCtxRef.current.resume();
-      }
-    } catch {
-      // Ignore WebAudio restrictions
-    }
-  }, []);
-
-  const getActiveAudio = useCallback(() => {
-    return activeDeckRef.current === "A" ? audioARef.current : audioBRef.current;
-  }, []);
-
-  const getStandbyAudio = useCallback(() => {
-    return activeDeckRef.current === "A" ? audioBRef.current : audioARef.current;
+    fetch(nextItem.src)
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!blob) return;
+        if (preloadedBlobRef.current?.blobUrl) {
+          URL.revokeObjectURL(preloadedBlobRef.current.blobUrl);
+        }
+        preloadedBlobRef.current = {
+          src: nextItem.src,
+          blobUrl: URL.createObjectURL(blob),
+        };
+      })
+      .catch(() => {
+        // Si CORS impide fetch directo en algún archivo externo, se usará la URL directa como respaldo
+      });
   }, []);
 
   useEffect(() => {
@@ -782,45 +771,15 @@ export function TopHeroRadioPlayer({
 
   const currentTrack = activeQueue[trackIndex];
 
-  const preloadNextTrack = useCallback(
-    (list: QueueItem[], currentIdx: number) => {
-      const standby = getStandbyAudio();
-      if (!standby || list.length <= 1) return;
-      const nextItem = list[(currentIdx + 1) % list.length];
-      if (nextItem?.src) {
-        standby.pause();
-        standby.src = nextItem.src;
-        standby.load();
-      }
-    },
-    [getStandbyAudio],
-  );
-
   const playTrackAtIndex = useCallback(
-    (idx: number, overrideList?: QueueItem[], usePreloadedStandby = false) => {
+    (idx: number, overrideList?: QueueItem[]) => {
       const list = overrideList ?? activeQueueRef.current;
-      if (list.length === 0) return;
+      const audio = audioRef.current;
+      if (list.length === 0 || !audio) return;
 
       const safeIdx = ((idx % list.length) + list.length) % list.length;
       const item = list[safeIdx];
       if (!item?.src) return;
-
-      startBackgroundAudioHeartbeat();
-
-      let targetAudio = getActiveAudio();
-      const standbyAudio = getStandbyAudio();
-
-      if (usePreloadedStandby && standbyAudio && standbyAudio.src) {
-        targetAudio?.pause();
-        activeDeckRef.current = activeDeckRef.current === "A" ? "B" : "A";
-        targetAudio = standbyAudio;
-      } else if (targetAudio) {
-        standbyAudio?.pause();
-        targetAudio.src = item.src;
-        targetAudio.load();
-      }
-
-      if (!targetAudio) return;
 
       trackIndexRef.current = safeIdx;
       setTrackIndex(safeIdx);
@@ -829,45 +788,54 @@ export function TopHeroRadioPlayer({
         markSongAsPlayed(item.src);
       }
 
-      preloadNextTrack(list, safeIdx);
+      // Usa la copia ya descargada en RAM si existe, o la URL directa de respaldo
+      const playableSrc =
+        preloadedBlobRef.current?.src === item.src
+          ? preloadedBlobRef.current.blobUrl
+          : item.src;
+
+      audio.src = playableSrc;
+      audio.load();
+
+      prefetchNextAudioInRam(list, safeIdx);
 
       if ("mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "playing";
       }
 
-      void targetAudio.play().catch(() => {
-        // Reintento inmediato si la red tarda en responder desde Archive.org
+      void audio.play().catch(() => {
+        // Si falló el blob, reintenta con la URL directa de Archive.org
+        if (playableSrc !== item.src) {
+          audio.src = item.src;
+          audio.load();
+        }
         window.setTimeout(() => {
-          void targetAudio?.play().catch(() => {});
-        }, 400);
+          void audio.play().catch(() => {});
+        }, 300);
       });
     },
-    [getActiveAudio, getStandbyAudio, preloadNextTrack, startBackgroundAudioHeartbeat],
+    [prefetchNextAudioInRam],
   );
 
-  const advanceToNextTrack = useCallback(
-    (usePreloaded = true) => {
-      const list = activeQueueRef.current;
-      if (list.length === 0) return;
+  const advanceToNextTrack = useCallback(() => {
+    const list = activeQueueRef.current;
+    if (list.length === 0) return;
 
-      const nextIdx = trackIndexRef.current + 1;
-      if (nextIdx >= list.length) {
-        // Se terminó toda la lista sin repetir: reconstruir nueva ronda barajada
-        const rebuilt = buildNonRepeatingQueue(
-          songsLibraryRef.current,
-          spotsLibraryRef.current,
-          controlChannelRef.current,
-        );
-        activeQueueRef.current = rebuilt;
-        setActiveQueue(rebuilt);
-        playTrackAtIndex(0, rebuilt, false);
-        return;
-      }
+    const nextIdx = trackIndexRef.current + 1;
+    if (nextIdx >= list.length) {
+      const rebuilt = buildNonRepeatingQueue(
+        songsLibraryRef.current,
+        spotsLibraryRef.current,
+        controlChannelRef.current,
+      );
+      activeQueueRef.current = rebuilt;
+      setActiveQueue(rebuilt);
+      playTrackAtIndex(0, rebuilt);
+      return;
+    }
 
-      playTrackAtIndex(nextIdx, list, usePreloaded);
-    },
-    [playTrackAtIndex],
-  );
+    playTrackAtIndex(nextIdx, list);
+  }, [playTrackAtIndex]);
 
   const handleManualNextTrack = useCallback(() => {
     const recentSkips = getRecentSkipTimestamps();
@@ -886,12 +854,34 @@ export function TopHeroRadioPlayer({
     const nextIdx = (trackIndexRef.current + 1) % list.length;
 
     if (isPlayingRef.current) {
-      playTrackAtIndex(nextIdx, list, true);
+      playTrackAtIndex(nextIdx, list);
     } else {
       trackIndexRef.current = nextIdx;
       setTrackIndex(nextIdx);
     }
   }, [playTrackAtIndex]);
+
+  // Solicita WakeLock cuando la app está abierta para que en mostrador de comercios no se apague la pantalla
+  useEffect(() => {
+    const navWithWakeLock = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+    };
+
+    if (!isRadioPlaying) {
+      void wakeLockRef.current?.release().catch(() => {});
+      wakeLockRef.current = null;
+      return;
+    }
+
+    if (navWithWakeLock.wakeLock && document.visibilityState === "visible") {
+      navWithWakeLock.wakeLock
+        .request("screen")
+        .then((sentinel) => {
+          wakeLockRef.current = sentinel;
+        })
+        .catch(() => {});
+    }
+  }, [isRadioPlaying]);
 
   useEffect(() => {
     try {
@@ -900,16 +890,18 @@ export function TopHeroRadioPlayer({
       // Ignore storage errors
     }
 
+    const audio = audioRef.current;
+    if (!audio) return;
+
     if (!isRadioPlaying) {
-      audioARef.current?.pause();
-      audioBRef.current?.pause();
+      audio.pause();
       if ("mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "paused";
       }
       return;
     }
 
-    playTrackAtIndex(trackIndexRef.current, activeQueueRef.current, false);
+    playTrackAtIndex(trackIndexRef.current, activeQueueRef.current);
   }, [isRadioPlaying, playTrackAtIndex]);
 
   useEffect(() => {
@@ -931,7 +923,7 @@ export function TopHeroRadioPlayer({
       if (!isPlayingRef.current) {
         onToggleRadio();
       } else {
-        void getActiveAudio()?.play();
+        void audioRef.current?.play();
       }
     });
     navigator.mediaSession.setActionHandler("pause", () => {
@@ -940,7 +932,7 @@ export function TopHeroRadioPlayer({
     navigator.mediaSession.setActionHandler("nexttrack", () => {
       handleManualNextTrack();
     });
-  }, [currentTrack, activeShowTitle, onToggleRadio, handleManualNextTrack, getActiveAudio]);
+  }, [currentTrack, activeShowTitle, onToggleRadio, handleManualNextTrack]);
 
   return (
     <section
@@ -953,32 +945,16 @@ export function TopHeroRadioPlayer({
           radioHighlighted ? "ring-2 ring-reward" : ""
         }`}
       >
-        {/* Doble canal de audio A/B para salto instantáneo en pantalla bloqueada */}
         <audio
-          ref={audioARef}
+          ref={audioRef}
           onEnded={() => {
-            if (isPlayingRef.current && activeDeckRef.current === "A") {
-              advanceToNextTrack(true);
+            if (isPlayingRef.current) {
+              advanceToNextTrack();
             }
           }}
           onError={() => {
-            if (isPlayingRef.current && activeDeckRef.current === "A") {
-              advanceToNextTrack(false);
-            }
-          }}
-          preload="auto"
-          playsInline
-        />
-        <audio
-          ref={audioBRef}
-          onEnded={() => {
-            if (isPlayingRef.current && activeDeckRef.current === "B") {
-              advanceToNextTrack(true);
-            }
-          }}
-          onError={() => {
-            if (isPlayingRef.current && activeDeckRef.current === "B") {
-              advanceToNextTrack(false);
+            if (isPlayingRef.current) {
+              advanceToNextTrack();
             }
           }}
           preload="auto"
