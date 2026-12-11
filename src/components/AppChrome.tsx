@@ -975,10 +975,10 @@ export function TopHeroRadioPlayer({
     <section
       id="radio-local"
       aria-label="Radio Mi Publiciudad en vivo"
-      className="mx-auto max-w-6xl px-3 pt-4 md:px-6 md:pt-6"
+      className="sticky top-16 z-20 border-b border-white/10 bg-navy/95 px-3 py-2.5 backdrop-blur-md md:px-6 md:py-3"
     >
       <div
-        className={`overflow-hidden rounded-3xl border border-reward/35 bg-gradient-to-br from-navy via-navy to-navy-muted p-4 text-navy-foreground shadow-xl transition-all md:p-6 ${
+        className={`mx-auto max-w-6xl overflow-hidden rounded-2xl border border-reward/35 bg-gradient-to-r from-navy via-navy to-navy-muted px-3.5 py-2.5 text-navy-foreground shadow-lg transition-all md:px-5 md:py-3 ${
           radioHighlighted ? "ring-2 ring-reward" : ""
         }`}
       >
