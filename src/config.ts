@@ -64,3 +64,5 @@ export const RADIO_SCHEDULE_CSV_URL = "https://docs.google.com/spreadsheets/d/e/
 
 export const CAROUSEL_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=1698360336&single=true&output=csv";
 
+export const DIRECTORY_SHEET_CSV_URL =
+  "https://docs.google.com/spreadsheets/d/1y4WBoLvfw7JzMHDLbG0FDD7GLU7-8SBOytjj5hjbmpM/gviz/tq?tqx=out:csv&sheet=Directorio";
