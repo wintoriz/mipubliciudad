@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Calendar, ChevronLeft, ChevronRight, ExternalLink, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { CAROUSEL_SHEET_CSV_URL } from "@/config";
 
 export interface CarouselSlide {
@@ -7,97 +7,79 @@ export interface CarouselSlide {
   title: string;
   subtitle: string;
   imageUrl: string;
+  targetType: "micrositio" | "externo";
+  targetValue: string;
   actionUrl: string;
 }
 
 const FALLBACK_SLIDES: CarouselSlide[] = [
   {
     badge: "Patrocinador Fundador",
-    title: "Isabel Town Café · 2x1 en Americanos",
-    subtitle: "Presenta este cupón de Mi Publiciudad de 9:00 a 11:00 AM.",
-    imageUrl: "",
-    actionUrl: "#directorio",
-  },
-  {
-    badge: "Patrocinador Fundador",
-    title: "Snack Attack Cholula · Topping Gratis",
-    subtitle: "En la compra de cualquier helado suave o snack importado.",
-    imageUrl: "",
-    actionUrl: "#directorio",
-  },
-  {
-    badge: "Convivencia Familiar · Gratis",
-    title: "Cartelera Local y Eventos en Cholula",
-    subtitle: "Descubre actividades gratuitas, promociones y avisos de tu comunidad.",
-    imageUrl: "",
-    actionUrl: "#juega-y-gana",
+    title: "Isabel Town Café",
+    subtitle: "",
+    imageUrl: "https://lh3.googleusercontent.com/d/1XfZk4B9BeKhuGC6qsAw55BLYDpCabSCe",
+    targetType: "micrositio",
+    targetValue: "isabel-town",
+    actionUrl: "https://wa.me/522223881886",
   },
 ];
 
-function parseCarouselCsv(csvText: string): CarouselSlide[] {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+function parseCsvLine(line: string): string[] {
+  return line
+    .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+    .map((cell) => cell.replace(/^"|"$/g, "").trim());
+}
 
+function parseCarouselCsv(csvText: string): CarouselSlide[] {
+  const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length <= 1) return [];
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const slides: CarouselSlide[] = [];
 
   for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i]
-      .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
-      .map((cell) => cell.replace(/^"|"$/g, "").trim());
-
-    // Columnas: 0: activo | 1: fecha_fin | 2: etiqueta | 3: titulo | 4: subtitulo | 5: imagen_url | 6: link_drive_original | 7: url_accion
+    const cols = parseCsvLine(lines[i]);
+    // 0:activo | 1:fecha_fin | 2:etiqueta | 3:titulo | 4:subtitulo | 5:imagen_url | 6:link_drive | 7:tipo_destino | 8:destino | 9:url_accion
     const active = (cols[0] || "").toUpperCase();
     const endDate = cols[1] || "";
     const badge = cols[2] || "Destacado";
     const title = cols[3] || "";
     const subtitle = cols[4] || "";
     const imageUrl = cols[5] || "";
-    const actionUrl = cols[7] || "#directorio";
+    const targetType = (cols[7] || "").toLowerCase() === "micrositio" ? "micrositio" : "externo";
+    const targetValue = cols[8] || "";
+    const actionUrl = cols[9] || "";
 
-    if (active !== "SI" || !title) continue;
+    if (active !== "SI" || !imageUrl) continue;
     if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) && endDate < todayIso) continue;
 
-    slides.push({
-      badge,
-      title,
-      subtitle,
-      imageUrl,
-      actionUrl,
-    });
+    slides.push({ badge, title, subtitle, imageUrl, targetType, targetValue, actionUrl });
   }
-
   return slides;
 }
 
 interface CommunityCarouselProps {
-  onNavigateSection: (sectionId: string) => void;
+  onOpenMicrosite: (slug: string) => void;
 }
 
-export function CommunityCarousel({ onNavigateSection }: CommunityCarouselProps) {
+export function CommunityCarousel({ onOpenMicrosite }: CommunityCarouselProps) {
   const [slides, setSlides] = useState<CarouselSlide[]>(FALLBACK_SLIDES);
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
-    if (!CAROUSEL_SHEET_CSV_URL || CAROUSEL_SHEET_CSV_URL.startsWith("PEGA_AQUI")) return;
-
+    if (!CAROUSEL_SHEET_CSV_URL) return;
     let cancelled = false;
     fetch(CAROUSEL_SHEET_CSV_URL)
       .then((res) => (res.ok ? res.text() : ""))
-      .then((csvText) => {
-        if (cancelled || !csvText) return;
-        const parsed = parseCarouselCsv(csvText);
+      .then((csv) => {
+        if (cancelled || !csv) return;
+        const parsed = parseCarouselCsv(csv);
         if (parsed.length > 0) {
           setSlides(parsed);
           setActiveIndex(0);
         }
       })
       .catch(() => {});
-
     return () => {
       cancelled = true;
     };
@@ -105,122 +87,83 @@ export function CommunityCarousel({ onNavigateSection }: CommunityCarouselProps)
 
   useEffect(() => {
     if (slides.length <= 1) return;
-    const interval = window.setInterval(() => {
+    const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % slides.length);
-    }, 6500);
-    return () => window.clearInterval(interval);
+    }, 6000);
+    return () => window.clearInterval(timer);
   }, [slides.length]);
 
   const current = slides[activeIndex] ?? slides[0];
   if (!current) return null;
 
-  const isInternalAnchor = current.actionUrl.startsWith("#");
+  const handleBannerClick = () => {
+    if (current.targetType === "micrositio" && current.targetValue) {
+      onOpenMicrosite(current.targetValue);
+    } else if (current.actionUrl) {
+      window.open(current.actionUrl, "_blank", "noopener,noreferrer");
+    }
+  };
 
   return (
-    <section
-      aria-label="Cartelera de eventos y promociones"
-      className="mx-auto max-w-6xl px-3 pt-4 md:px-6"
-    >
-      <div className="relative overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
-        <div className="relative min-h-[156px] sm:min-h-[176px]">
-          {current.imageUrl ? (
-            <>
-              <img
-                src={current.imageUrl}
-                alt={current.title}
-                className="absolute inset-0 h-full w-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-navy/95 via-navy/85 to-navy/45" />
-            </>
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-r from-navy via-navy-muted to-primary/85" />
-          )}
+    <section aria-label="Banners principales" className="mx-auto max-w-6xl px-3 pt-3 md:px-6">
+      <div className="relative overflow-hidden rounded-3xl border border-border bg-slate-900 shadow-md">
+        <button
+          type="button"
+          onClick={handleBannerClick}
+          className="group relative block aspect-[11/6] w-full cursor-pointer overflow-hidden text-left focus:outline-none"
+        >
+          <img
+            src={current.imageUrl}
+            alt={current.title}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+          />
 
-          <div className="relative z-10 flex min-h-[156px] flex-col justify-between p-5 text-white sm:min-h-[176px] sm:flex-row sm:items-center sm:p-7">
-            <div className="max-w-2xl">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-reward/20 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-reward">
-                {current.badge.toLowerCase().includes("evento") ||
-                current.badge.toLowerCase().includes("aviso") ? (
-                  <Calendar className="h-3.5 w-3.5" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
-                {current.badge}
-              </span>
-
-              <h2 className="mt-2.5 font-display text-lg font-extrabold leading-snug text-white sm:text-2xl">
-                {current.title}
-              </h2>
-
-              {current.subtitle ? (
-                <p className="mt-1 text-xs leading-relaxed text-white/85 sm:text-sm">
-                  {current.subtitle}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="mt-4 flex items-center gap-2 sm:mt-0 sm:shrink-0">
-              {isInternalAnchor ? (
-                <button
-                  type="button"
-                  onClick={() => onNavigateSection(current.actionUrl.replace("#", ""))}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-extrabold text-navy shadow-sm cursor-pointer transition-transform active:scale-95 hover:bg-white/90"
-                >
-                  <span>Ver detalles</span>
-                </button>
-              ) : (
-                <a
-                  href={current.actionUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-extrabold text-navy shadow-sm transition-transform active:scale-95 hover:bg-white/90"
-                >
-                  <span>Aprovechar</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </div>
+          {/* Etiqueta discreta inferior derecha sin tapar el arte */}
+          <div className="absolute bottom-2.5 right-3 z-10 rounded-full bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
+            {current.title}
           </div>
-        </div>
+        </button>
 
-        {slides.length > 1 ? (
-          <div className="flex items-center justify-between border-t border-border/60 bg-muted/40 px-4 py-2">
-            <div className="flex items-center gap-1.5">
+        {slides.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
+              }}
+              aria-label="Banner anterior"
+              className="absolute left-2.5 top-1/2 z-20 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-black/80 cursor-pointer"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIndex((prev) => (prev + 1) % slides.length);
+              }}
+              aria-label="Banner siguiente"
+              className="absolute right-2.5 top-1/2 z-20 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-black/80 cursor-pointer"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+
+            <div className="absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1 backdrop-blur-sm">
               {slides.map((_, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => setActiveIndex(idx)}
-                  aria-label={`Ver anuncio ${idx + 1}`}
-                  className={`h-2 rounded-full cursor-pointer transition-all ${
-                    idx === activeIndex ? "w-6 bg-primary" : "w-2 bg-muted-foreground/35"
+                  aria-label={`Ir a banner ${idx + 1}`}
+                  className={`h-2 rounded-full transition-all cursor-pointer ${
+                    idx === activeIndex ? "w-5 bg-white" : "w-2 bg-white/50"
                   }`}
                 />
               ))}
             </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length)
-                }
-                aria-label="Anterior"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground cursor-pointer hover:bg-muted"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveIndex((prev) => (prev + 1) % slides.length)}
-                aria-label="Siguiente"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground cursor-pointer hover:bg-muted"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        ) : null}
+          </>
+        )}
       </div>
     </section>
   );
