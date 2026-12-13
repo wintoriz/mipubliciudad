@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Gamepad2, Sparkles } from "lucide-react";
+import { createFileRoute } from "@tanstack/react-router";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Gamepad2,
+  Sparkles,
+  Store,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { AppChrome } from "@/components/AppChrome";
 import { CommunityCarousel } from "@/components/CommunityCarousel";
 import { LiveTvSection } from "@/components/LiveTvSection";
@@ -11,6 +21,7 @@ import {
 import {
   DIRECTORY_SHEET_CSV_URL,
   GAMES_SHEET_CSV_URL,
+  RADIO_CONTROL_CSV_URL,
   RECOMMENDED_SHEET_CSV_URL,
 } from "@/config";
 
@@ -35,22 +46,28 @@ function parseCsvLine(line: string): string[] {
     .map((cell) => cell.replace(/^"|"$/g, "").trim());
 }
 
-export default function Index() {
+export const Route = createFileRoute("/")({
+  component: Index,
+});
+
+function Index() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Todos");
   const [allies, setAllies] = useState<AllyMicrosite[]>([]);
+  const [communityMembers, setCommunityMembers] = useState("1,480+");
+  const [monthlyVisits, setMonthlyVisits] = useState("6,200+");
   const [games, setGames] = useState<GameCardItem[]>([
     {
       title: "Rally Cholula",
       subtitle: "Responde y gana cupones al instante",
       imageUrl: "",
-      route: "#rally",
+      route: "https://wintoriz.github.io/rally-mipubliciudad/",
     },
     {
       title: "Ruleta de Premios",
       subtitle: "Gira y descubre beneficios locales",
       imageUrl: "",
-      route: "#ruleta",
+      route: "#comercios-aliados",
     },
   ]);
   const [recommended, setRecommended] = useState<RecommendedItem[]>([]);
@@ -58,6 +75,23 @@ export default function Index() {
   const [tvPlayCount, setTvPlayCount] = useState(0);
 
   const gamesRowRef = useRef<HTMLDivElement | null>(null);
+
+  // Cargar métricas de comunidad desde Control (opcional, con valores base activos)
+  useEffect(() => {
+    if (!RADIO_CONTROL_CSV_URL) return;
+    fetch(RADIO_CONTROL_CSV_URL)
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((csv) => {
+        if (!csv) return;
+        const lines = csv.split(/\r?\n/).filter(Boolean);
+        for (let i = 1; i < lines.length; i++) {
+          const [param, val] = parseCsvLine(lines[i]);
+          if (param === "usuarios_comunidad" && val) setCommunityMembers(val);
+          if (param === "visitas_mensuales" && val) setMonthlyVisits(val);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Cargar Comercios Aliados + Micrositios desde Google Sheets (pestaña Directorio)
   useEffect(() => {
@@ -226,10 +260,51 @@ export default function Index() {
       onNavigateSection={navigateToSection}
       externalPauseSignal={tvPlayCount}
     >
-      {/* 1. BANNER PRINCIPAL LIMPIO (Sin texto encimado) */}
+      {/* 1. BANNER PRINCIPAL LIMPIO */}
       <CommunityCarousel onOpenMicrosite={openMicrositeBySlug} />
 
-      {/* 2. ¡JUEGA, DESCUBRE Y GANA! (Carrusel horizontal de portadas desde Sheets) */}
+      {/* 1.5 INDICADOR DE COMUNIDAD ACTIVA (Prueba social en Cholula) */}
+      <section aria-label="Comunidad en cifras" className="mx-auto max-w-6xl px-3 pt-4 md:px-6">
+        <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card p-3 text-center shadow-xs sm:gap-4 sm:p-4">
+          <div className="flex flex-col items-center justify-center">
+            <div className="flex items-center gap-1 text-primary">
+              <Users className="h-4 w-4" />
+              <span className="font-display text-base font-extrabold sm:text-xl">
+                {communityMembers}
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-muted-foreground sm:text-xs">
+              Vecinos en la App
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center justify-center border-x border-border/70 px-1">
+            <div className="flex items-center gap-1 text-amber-500">
+              <Store className="h-4 w-4" />
+              <span className="font-display text-base font-extrabold text-foreground sm:text-xl">
+                {allies.length > 0 ? `${allies.length}+` : "25+"}
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-muted-foreground sm:text-xs">
+              Comercios Aliados
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center justify-center">
+            <div className="flex items-center gap-1 text-emerald-500">
+              <TrendingUp className="h-4 w-4" />
+              <span className="font-display text-base font-extrabold text-foreground sm:text-xl">
+                {monthlyVisits}
+              </span>
+            </div>
+            <span className="text-[11px] font-semibold text-muted-foreground sm:text-xs">
+              Visitas este mes
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. ¡JUEGA, DESCUBRE Y GANA! */}
       <section id="juega-y-gana" className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-xl font-extrabold text-foreground sm:text-2xl">
@@ -305,7 +380,7 @@ export default function Index() {
         </div>
       </section>
 
-      {/* 3. LO MÁS RECOMENDADO (Segundo carrusel de eventos, noticias y avisos) */}
+      {/* 3. LO MÁS RECOMENDADO */}
       <section className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
         <div className="mb-3">
           <h2 className="font-display text-xl font-extrabold text-foreground sm:text-2xl">
@@ -359,7 +434,7 @@ export default function Index() {
         )}
       </section>
 
-      {/* 4. COMERCIOS ALIADOS Y MICROSITIOS (Filtros por categoría + tarjetas clicables) */}
+      {/* 4. COMERCIOS ALIADOS Y MICROSITIOS */}
       <section id="comercios-aliados" className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
         <div className="flex snap-x gap-2 overflow-x-auto pb-3">
           {categories.map((cat) => (
