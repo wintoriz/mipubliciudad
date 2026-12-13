@@ -1,623 +1,440 @@
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ArrowRight,
-  ExternalLink,
-  Gamepad2,
-  Gift,
-  MapPin,
-  MessageCircle,
-  Mic,
-  Radio,
-  Search,
-  Sparkles,
-  Star,
-  Tag,
-  X,
-} from "lucide-react";
-import {
-  BottomAppDock,
-  TopHeroRadioPlayer,
-  TopNavigation,
-  type MobileTabId,
-} from "@/components/AppChrome";
-import { B2BSection } from "@/components/B2BSection";
-import { BusinessMicrositeSheet } from "@/components/BusinessMicrositeSheet";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ExternalLink, Gamepad2, Sparkles } from "lucide-react";
+import { AppChrome } from "@/components/AppChrome";
 import { CommunityCarousel } from "@/components/CommunityCarousel";
-import { RewardWheelSheet } from "@/components/RewardWheelSheet";
-import { Button } from "@/components/ui/button";
-import { LIVE_SHOW_CSV_URL, RALLY_GAME_URL } from "@/config";
+import { LiveTvSection } from "@/components/LiveTvSection";
 import {
-  buildBusinessWhatsAppUrl,
-  CATEGORIES,
-  filterBusinesses,
-  type Category,
-  type LocalBusiness,
-} from "@/data/directory";
-import { fetchLiveBusinesses } from "@/data/liveDirectory";
+  AllyMicrosite,
+  JoinInvitationBanner,
+  MicrositeModal,
+} from "@/components/MicrositeAndPromo";
+import {
+  DIRECTORY_SHEET_CSV_URL,
+  GAMES_SHEET_CSV_URL,
+  RECOMMENDED_SHEET_CSV_URL,
+} from "@/config";
 
-interface LiveShowConfig {
-  active: boolean;
+interface GameCardItem {
   title: string;
-  embedUrl: string;
-  participateUrl: string;
+  subtitle: string;
+  imageUrl: string;
+  route: string;
 }
 
-function extractYouTubeEmbedUrl(rawUrl: string): string {
-  const clean = rawUrl.trim();
-  if (!clean) return "";
-
-  const patterns = [
-    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/live\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
-  ];
-
-  for (const regex of patterns) {
-    const match = clean.match(regex);
-    if (match?.[1]) {
-      return `https://www.youtube.com/embed/${match[1]}?autoplay=0&rel=0`;
-    }
-  }
-
-  return "";
+interface RecommendedItem {
+  badge: string;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  actionUrl: string;
 }
 
-function parseLiveShowCsv(csvText: string): LiveShowConfig | null {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  if (lines.length <= 1) return null;
-
-  const cols = lines[1]
+function parseCsvLine(line: string): string[] {
+  return line
     .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
     .map((cell) => cell.replace(/^"|"$/g, "").trim());
-
-  const status = (cols[0] || "").toUpperCase();
-  const active =
-    status === "SI" ||
-    status === "SÍ" ||
-    status === "TRUE" ||
-    status === "1" ||
-    status === "EN VIVO";
-  const title = cols[1] || "Programa en Vivo · Mi Publiciudad";
-  const embedUrl = extractYouTubeEmbedUrl(cols[2] || "");
-  const participateUrl = cols[3] || "";
-
-  if (!active || !embedUrl) return null;
-
-  return { active, title, embedUrl, participateUrl };
 }
 
-const directoryQueryOptions = queryOptions({
-  queryKey: ["google-sheet-directory"],
-  queryFn: ({ signal }) => fetchLiveBusinesses(globalThis.fetch, signal),
-  staleTime: 5 * 60 * 1000,
-  gcTime: 30 * 60 * 1000,
-  retry: false,
-  refetchOnWindowFocus: false,
-});
-
-export const Route = createFileRoute("/")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(directoryQueryOptions),
-  errorComponent: () => (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4 text-center">
-      <div>
-        <h1 className="font-display text-2xl font-bold">No pudimos cargar Mi Publiciudad</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Inténtalo de nuevo en unos momentos.</p>
-      </div>
-    </main>
-  ),
-  notFoundComponent: () => (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4 text-center">
-      <h1 className="font-display text-2xl font-bold">No encontramos esta página</h1>
-    </main>
-  ),
-  head: () => ({
-    meta: [
-      { title: "Mi Publiciudad — Comunidad de emprendimientos locales" },
-      {
-        name: "description",
-        content:
-          "Descubre y gana promociones exclusivas en tus comercios locales dentro de tu localidad, escucha Radio Mi Publiciudad en vivo y gana premios jugando.",
-      },
-      {
-        property: "og:title",
-        content: "Mi Publiciudad — Lo mejor de tu ciudad al alcance de tu mano",
-      },
-      {
-        property: "og:description",
-        content:
-          "Descubre y gana promociones exclusivas en tus comercios locales dentro de tu localidad.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Index,
-});
-
-function Index() {
-  const { data: businesses } = useSuspenseQuery(directoryQueryOptions);
+export default function Index() {
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<Category>("Todos");
-  const [selectedBusiness, setSelectedBusiness] = useState<LocalBusiness | null>(null);
-  const [wheelOpen, setWheelOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<MobileTabId>("inicio");
-  const [isRadioPlaying, setIsRadioPlaying] = useState(false);
-  const [radioHighlighted, setRadioHighlighted] = useState(false);
-  const [liveShow, setLiveShow] = useState<LiveShowConfig | null>(null);
-  const [showLivePlayer, setShowLivePlayer] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState("Todos");
+  const [allies, setAllies] = useState<AllyMicrosite[]>([]);
+  const [games, setGames] = useState<GameCardItem[]>([
+    {
+      title: "Rally Cholula",
+      subtitle: "Responde y gana cupones al instante",
+      imageUrl: "",
+      route: "#rally",
+    },
+    {
+      title: "Ruleta de Premios",
+      subtitle: "Gira y descubre beneficios locales",
+      imageUrl: "",
+      route: "#ruleta",
+    },
+  ]);
+  const [recommended, setRecommended] = useState<RecommendedItem[]>([]);
+  const [activeMicrosite, setActiveMicrosite] = useState<AllyMicrosite | null>(null);
+  const [tvPlayCount, setTvPlayCount] = useState(0);
 
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const toggleRadio = useCallback(() => setIsRadioPlaying((prev) => !prev), []);
+  const gamesRowRef = useRef<HTMLDivElement | null>(null);
 
+  // Cargar Comercios Aliados + Micrositios desde Google Sheets (pestaña Directorio)
   useEffect(() => {
-    if (!LIVE_SHOW_CSV_URL) return;
+    if (!DIRECTORY_SHEET_CSV_URL) return;
+    fetch(DIRECTORY_SHEET_CSV_URL)
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((csv) => {
+        if (!csv) return;
+        const lines = csv.split(/\r?\n/).filter(Boolean);
+        if (lines.length <= 1) return;
 
-    let cancelled = false;
+        const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+        const idx = (name: string) => headers.indexOf(name);
 
-    fetch(LIVE_SHOW_CSV_URL)
-      .then((res) => (res.ok ? res.text() : ""))
-      .then((csvText) => {
-        if (cancelled || !csvText) return;
-        const parsed = parseLiveShowCsv(csvText);
-        setLiveShow(parsed);
+        const parsed: AllyMicrosite[] = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = parseCsvLine(lines[i]);
+          const get = (name: string, fallbackIdx?: number) => {
+            const pos = idx(name);
+            if (pos >= 0 && cols[pos] !== undefined) return cols[pos];
+            if (fallbackIdx !== undefined && cols[fallbackIdx] !== undefined) {
+              return cols[fallbackIdx];
+            }
+            return "";
+          };
+
+          const active = get("activo").toUpperCase();
+          if (active && active !== "SI" && active !== "TRUE" && active !== "1") continue;
+
+          const name = get("nombre", 1);
+          if (!name) continue;
+
+          const rawSlug =
+            get("slug") ||
+            name
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-|-$/g, "");
+
+          const galleryRaw = get("galeria_urls");
+
+          parsed.push({
+            slug: rawSlug,
+            name,
+            category: get("categoria", 2) || "Servicios",
+            description: get("descripcion", 3),
+            story: get("historia_micrositio") || get("descripcion", 3),
+            address: get("direccion", 4),
+            hours: get("horario"),
+            whatsapp: get("whatsapp", 5),
+            promo: get("promo", 6),
+            instagram: get("instagram"),
+            facebook: get("facebook"),
+            tiktok: get("tiktok"),
+            web: get("web"),
+            bannerUrl: get("banner_micrositio_url") || get("imagen_url", 7),
+            galleryUrls: galleryRaw
+              ? galleryRaw
+                  .split("|")
+                  .map((u) => u.trim())
+                  .filter(Boolean)
+              : [],
+          });
+        }
+        if (parsed.length > 0) setAllies(parsed);
       })
-      .catch(() => {
-        // Ignora si no hay transmisión activa
-      });
-
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => {});
   }, []);
 
-  const filteredBusinesses = filterBusinesses(businesses, searchQuery, selectedCategory);
-  const hasActiveFilter = searchQuery.trim().length > 0 || selectedCategory !== "Todos";
+  // Cargar Portadas de Juegos (pestaña Juegos)
+  useEffect(() => {
+    if (!GAMES_SHEET_CSV_URL) return;
+    fetch(GAMES_SHEET_CSV_URL)
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((csv) => {
+        if (!csv) return;
+        const lines = csv.split(/\r?\n/).filter(Boolean);
+        const loaded: GameCardItem[] = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = parseCsvLine(lines[i]);
+          if ((cols[0] || "").toUpperCase() !== "SI") continue;
+          loaded.push({
+            title: cols[2] || "Juego Local",
+            subtitle: cols[3] || "",
+            imageUrl: cols[4] || "",
+            route: cols[5] || "#juega-y-gana",
+          });
+        }
+        if (loaded.length > 0) setGames(loaded);
+      })
+      .catch(() => {});
+  }, []);
 
-  const scrollToSection = (sectionId: string) => {
-    if (sectionId === "radio-local") {
-      const radioEl = document.getElementById("radio-local");
-      radioEl?.scrollIntoView({ behavior: "smooth", block: "start" });
-      setIsRadioPlaying(true);
-      setRadioHighlighted(true);
-      window.setTimeout(() => setRadioHighlighted(false), 1800);
-      return;
-    }
+  // Cargar Segundo Carrusel: Lo más recomendado (pestaña Recomendados)
+  useEffect(() => {
+    if (!RECOMMENDED_SHEET_CSV_URL) return;
+    fetch(RECOMMENDED_SHEET_CSV_URL)
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((csv) => {
+        if (!csv) return;
+        const lines = csv.split(/\r?\n/).filter(Boolean);
+        const loaded: RecommendedItem[] = [];
+        for (let i = 1; i < lines.length; i++) {
+          const cols = parseCsvLine(lines[i]);
+          if ((cols[0] || "").toUpperCase() !== "SI") continue;
+          loaded.push({
+            badge: cols[2] || "Recomendado",
+            title: cols[3] || "",
+            subtitle: cols[4] || "",
+            imageUrl: cols[5] || "",
+            actionUrl: cols[6] || "#comercios-aliados",
+          });
+        }
+        setRecommended(loaded);
+      })
+      .catch(() => {});
+  }, []);
+
+  const categories = useMemo(() => {
+    const base = ["Todos", "Servicios", "Educación", "Cafeterías"];
+    const dynamic = Array.from(new Set(allies.map((a) => a.category).filter(Boolean)));
+    return Array.from(new Set([...base, ...dynamic]));
+  }, [allies]);
+
+  const filteredAllies = useMemo(() => {
+    return allies.filter((ally) => {
+      const matchesCat =
+        selectedCategory === "Todos" ||
+        ally.category.toLowerCase() === selectedCategory.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return matchesCat;
+      return (
+        matchesCat &&
+        (ally.name.toLowerCase().includes(q) ||
+          ally.category.toLowerCase().includes(q) ||
+          ally.description.toLowerCase().includes(q) ||
+          ally.promo.toLowerCase().includes(q))
+      );
+    });
+  }, [allies, selectedCategory, searchQuery]);
+
+  const navigateToSection = (sectionId: string) => {
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
 
-  const handleMobileTab = (tab: MobileTabId) => {
-    setActiveTab(tab);
-    if (tab === "inicio") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
+  const openMicrositeBySlug = (slug: string) => {
+    const found = allies.find(
+      (a) => a.slug.toLowerCase() === slug.trim().toLowerCase()
+    );
+    if (found) {
+      setActiveMicrosite(found);
+    } else {
+      navigateToSection("comercios-aliados");
     }
-    if (tab === "explorar") {
-      const searchBox = document.getElementById("buscador-local");
-      searchBox?.scrollIntoView({ behavior: "smooth", block: "start" });
-      window.setTimeout(() => searchInputRef.current?.focus(), 350);
-      return;
-    }
-    if (tab === "jugar") {
-      scrollToSection("juega-y-gana");
-      return;
-    }
-    if (tab === "radio") {
-      const radioEl = document.getElementById("radio-local");
-      radioEl?.scrollIntoView({ behavior: "smooth", block: "start" });
-      setIsRadioPlaying((prev) => !prev);
-      setRadioHighlighted(true);
-      window.setTimeout(() => setRadioHighlighted(false), 1800);
-    }
-  };
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const dir = document.getElementById("directorio");
-    dir?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  const handleOpenLiveStream = () => {
-    setIsRadioPlaying(false);
-    setShowLivePlayer(true);
   };
 
   return (
-    <div id="inicio" className="min-h-screen bg-background pb-28 text-foreground md:pb-12">
-      {/* 1. Barra superior con clima en vivo de San Pedro Cholula */}
-      <TopNavigation onNavigateSection={scrollToSection} />
+    <AppChrome
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
+      onNavigateSection={navigateToSection}
+      externalPauseSignal={tvPlayCount}
+    >
+      {/* 1. BANNER PRINCIPAL LIMPIO (Sin texto encimado) */}
+      <CommunityCarousel onOpenMicrosite={openMicrositeBySlug} />
 
-      <main>
-        {/* 2. Reproductor principal grande arriba */}
-        <TopHeroRadioPlayer
-          isRadioPlaying={isRadioPlaying}
-          onToggleRadio={toggleRadio}
-          radioHighlighted={radioHighlighted}
-        />
-
-        {/* 3. Transmisión en vivo OBS / YouTube (solo aparece si está activa en Sheets) */}
-        {liveShow ? (
-          <section id="programa-en-vivo" className="mx-auto max-w-6xl px-3 pt-4 md:px-6">
-            <div className="overflow-hidden rounded-3xl border-2 border-red-500/70 bg-gradient-to-r from-red-950 via-navy to-navy p-4 text-white shadow-xl sm:p-6">
-              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-                <div className="min-w-0">
-                  <div className="inline-flex items-center gap-2 rounded-full bg-red-600 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white">
-                    <span className="h-2 w-2 rounded-full bg-white animate-ping" />
-                    Transmisión en Vivo Ahora
-                  </div>
-                  <h2 className="mt-2 font-display text-lg font-extrabold leading-snug sm:text-2xl">
-                    {liveShow.title}
-                  </h2>
-                  <p className="mt-1 text-xs text-white/80 sm:text-sm">
-                    Escucha la cabina en vivo, manda tus saludos o participa en las trivias por
-                    cupones al instante.
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleOpenLiveStream}
-                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-extrabold text-white shadow-md cursor-pointer transition-transform active:scale-95 hover:bg-red-500 sm:text-sm"
-                  >
-                    <Radio className="h-4 w-4" />
-                    <span>{showLivePlayer ? "Reproductor Abierto" : "Escuchar / Ver en Vivo"}</span>
-                  </button>
-
-                  {liveShow.participateUrl ? (
-                    <a
-                      href={liveShow.participateUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex h-11 items-center gap-2 rounded-xl border border-reward/50 bg-reward px-4 text-xs font-extrabold text-reward-foreground shadow-md transition-transform active:scale-95 hover:bg-reward/90 sm:text-sm"
-                    >
-                      <Mic className="h-4 w-4" />
-                      <span>Mandar Voz / Participar</span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  ) : null}
-                </div>
-              </div>
-
-              {showLivePlayer ? (
-                <div className="mt-4 overflow-hidden rounded-xl border border-white/15 bg-black">
-                  <div className="aspect-video w-full">
-                    <iframe
-                      src={liveShow.embedUrl}
-                      title={liveShow.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="h-full w-full border-0"
-                    />
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
-
-        {/* 4. Carrusel dinámico de patrocinadores, eventos gratuitos y avisos temporales */}
-        <CommunityCarousel onNavigateSection={scrollToSection} />
-
-        {/* 5. Buscador minimalista con retroalimentación visual inmediata */}
-        <section id="buscador-local" className="mx-auto max-w-6xl px-3 pt-5 md:px-6 md:pt-7">
-          <form onSubmit={handleSearchSubmit} className="relative">
-            <div className="flex items-center rounded-2xl border border-border bg-card p-1.5 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
-              <Search className="ml-3 h-5 w-5 shrink-0 text-muted-foreground" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="¿Qué buscas hoy? Cafés, inglés, snacks, servicios..."
-                aria-label="Buscar comercios o promociones en tu localidad"
-                className="h-11 w-full bg-transparent px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Limpiar búsqueda"
-                  className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground cursor-pointer hover:bg-muted"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
-              <Button
-                type="submit"
-                size="sm"
-                className="h-10 shrink-0 rounded-xl px-4 text-xs font-bold sm:text-sm"
-              >
-                Buscar
-              </Button>
-            </div>
-          </form>
-
-          {/* Barra de resultados instantánea al escribir o filtrar */}
-          {hasActiveFilter ? (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-brand-soft/60 px-4 py-2.5 text-xs sm:text-sm">
-              <div className="flex items-center gap-2 font-semibold text-foreground">
-                <MapPin className="h-4 w-4 shrink-0 text-primary" />
-                <span>
-                  {filteredBusinesses.length === 0
-                    ? `Sin resultados en el directorio para "${searchQuery || selectedCategory}"`
-                    : `Mostrando ${filteredBusinesses.length} ${
-                        filteredBusinesses.length === 1 ? "resultado" : "resultados"
-                      } abajo en el Directorio`}
-                  {searchQuery.trim() ? ` para "${searchQuery.trim()}"` : ""}
-                </span>
-              </div>
-              <div className="flex items-center gap-3">
-                {filteredBusinesses.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      document.getElementById("directorio")?.scrollIntoView({ behavior: "smooth" })
-                    }
-                    className="font-bold text-primary cursor-pointer hover:underline"
-                  >
-                    Ir a resultados ↓
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setSelectedCategory("Todos");
-                  }}
-                  className="font-semibold text-muted-foreground cursor-pointer hover:text-foreground"
-                >
-                  Limpiar
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          <div
-            role="tablist"
-            aria-label="Filtrar por categoría"
-            className="-mx-3 mt-3.5 flex snap-x snap-mandatory gap-2 overflow-x-auto px-3 pb-1 no-scrollbar md:mx-0 md:flex-wrap md:px-0"
-          >
-            {CATEGORIES.map((category) => {
-              const isSelected = selectedCategory === category;
-              return (
-                <Button
-                  key={category}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  variant={isSelected ? "pillActive" : "pill"}
-                  size="sm"
-                  onClick={() => setSelectedCategory(category)}
-                  className="h-9 shrink-0 snap-start px-4 text-xs sm:text-sm"
-                >
-                  {category}
-                </Button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 6. Zona de Juegos (tarjetas visuales directas y minimalistas) */}
-        <section id="juega-y-gana" className="mx-auto max-w-6xl px-3 pt-7 md:px-6 md:pt-10">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-                Juega y Gana Premios
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                Gana cupones reales para canjear hoy en negocios locales.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {/* Tarjeta visual Rally */}
-            <a
-              href={RALLY_GAME_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="group relative flex min-h-[168px] flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-navy via-navy-muted to-slate-900 p-5 text-white shadow-md transition-transform active:scale-[0.99] hover:shadow-lg sm:p-6"
-            >
-              <Gamepad2
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-4 -bottom-4 h-36 w-36 text-white/10 transition-transform duration-300 group-hover:scale-110"
-              />
-              <div className="relative z-10 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-reward/20 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-reward">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Tablero Interactivo
-                </span>
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/10 text-white">
-                  <Gamepad2 className="h-5 w-5" />
-                </span>
-              </div>
-
-              <div className="relative z-10 mt-6 flex items-end justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xl font-extrabold sm:text-2xl">
-                    Rally Mi Publiciudad
-                  </h3>
-                  <p className="mt-0.5 text-xs text-white/80">
-                    Avanza casillas y desbloquea premios locales
-                  </p>
-                </div>
-                <span className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-reward px-4 text-xs font-extrabold text-reward-foreground shadow-sm">
-                  Jugar
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </span>
-              </div>
-            </a>
-
-            {/* Tarjeta visual Ruleta */}
+      {/* 2. ¡JUEGA, DESCUBRE Y GANA! (Carrusel horizontal de portadas desde Sheets) */}
+      <section id="juega-y-gana" className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-display text-xl font-extrabold text-foreground sm:text-2xl">
+            ¡Juega, descubre y gana!
+          </h2>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setWheelOpen(true)}
-              className="group relative flex min-h-[168px] flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-primary via-blue-600 to-indigo-700 p-5 text-left text-white shadow-md cursor-pointer transition-transform active:scale-[0.99] hover:shadow-lg sm:p-6"
+              onClick={() =>
+                gamesRowRef.current?.scrollBy({ left: -260, behavior: "smooth" })
+              }
+              aria-label="Juegos anteriores"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card hover:bg-muted cursor-pointer"
             >
-              <Gift
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-4 -bottom-4 h-36 w-36 text-white/15 transition-transform duration-300 group-hover:scale-110"
-              />
-              <div className="relative z-10 flex w-full items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white">
-                  <Gift className="h-3.5 w-3.5" />
-                  Cupón al Instante
-                </span>
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-reward text-reward-foreground">
-                  <Gift className="h-5 w-5" />
-                </span>
-              </div>
-
-              <div className="relative z-10 mt-6 flex w-full items-end justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-xl font-extrabold sm:text-2xl">
-                    Ruleta de Recompensas
-                  </h3>
-                  <p className="mt-0.5 text-xs text-white/85">
-                    Gira gratis y gana 2x1 o descuentos directos
-                  </p>
-                </div>
-                <span className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-xs font-extrabold text-primary shadow-sm">
-                  Girar
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </span>
-              </div>
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                gamesRowRef.current?.scrollBy({ left: 260, behavior: "smooth" })
+              }
+              aria-label="Siguientes juegos"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card hover:bg-muted cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-        </section>
+        </div>
 
-        {/* 7. Recomendados de la Semana y Directorio Local */}
-        <section id="directorio" className="mx-auto max-w-6xl px-3 py-8 md:px-6 md:py-10">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <h2 className="font-display text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-                {hasActiveFilter ? "Resultados de tu búsqueda" : "Recomendados de la Semana"}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
-                {filteredBusinesses.length}{" "}
-                {filteredBusinesses.length === 1
-                  ? "emprendimiento aliado"
-                  : "emprendimientos aliados"}{" "}
-                en tu localidad
-                <span className="md:hidden"> · desliza para explorar</span>
-              </p>
-            </div>
-            {hasActiveFilter ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setSelectedCategory("Todos");
-                }}
-                className="shrink-0 text-xs font-semibold text-primary cursor-pointer hover:underline"
-              >
-                Ver todos
-              </button>
-            ) : null}
-          </div>
+        <div
+          ref={gamesRowRef}
+          className="flex snap-x gap-3 overflow-x-auto pb-2 scrollbar-none"
+        >
+          {games.map((game, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                if (game.route.startsWith("http")) {
+                  window.open(game.route, "_blank", "noopener,noreferrer");
+                } else {
+                  navigateToSection(game.route.replace("#", ""));
+                }
+              }}
+              className="group relative h-44 w-64 shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-blue-700 p-4 text-left text-white shadow-sm cursor-pointer sm:w-72"
+            >
+              {game.imageUrl && (
+                <>
+                  <img
+                    src={game.imageUrl}
+                    alt={game.title}
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+                </>
+              )}
 
-          {filteredBusinesses.length === 0 ? (
-            <div className="app-card mt-5 p-8 text-center">
-              <p className="font-display text-base font-bold text-foreground">
-                No encontramos comercios con ese filtro
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Prueba otra palabra clave o explora todas las categorías locales.
-              </p>
-              <Button
-                variant="default"
-                size="sm"
-                className="mt-4 rounded-full"
-                onClick={() => {
-                  setSearchQuery("");
-                  setSelectedCategory("Todos");
-                }}
+              <div className="relative z-10 flex h-full flex-col justify-between">
+                <span className="inline-flex w-fit items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-bold backdrop-blur-sm">
+                  <Gamepad2 className="h-3.5 w-3.5" /> Jugar ahora
+                </span>
+                <div>
+                  <h3 className="font-display text-lg font-extrabold leading-tight">
+                    {game.title}
+                  </h3>
+                  {game.subtitle && (
+                    <p className="mt-0.5 text-xs text-white/85">{game.subtitle}</p>
+                  )}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 3. LO MÁS RECOMENDADO (Segundo carrusel de eventos, noticias y avisos) */}
+      <section className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
+        <div className="mb-3">
+          <h2 className="font-display text-xl font-extrabold text-foreground sm:text-2xl">
+            Lo más recomendado
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Eventos locales, avisos comunitarios y promociones exclusivas en Cholula
+          </p>
+        </div>
+
+        {recommended.length > 0 ? (
+          <div className="flex snap-x gap-3 overflow-x-auto pb-2">
+            {recommended.map((item, idx) => (
+              <div
+                key={idx}
+                className="w-72 shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-card shadow-sm sm:w-80"
               >
-                Mostrar todos los comercios
-              </Button>
-            </div>
-          ) : (
-            <div className="-mx-3 mt-5 flex snap-x snap-mandatory gap-4 overflow-x-auto px-3 pb-3 no-scrollbar md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 lg:grid-cols-3">
-              {filteredBusinesses.map((biz) => (
-                <article
-                  key={biz.id}
-                  className="app-card flex w-[82vw] max-w-[330px] shrink-0 snap-start flex-col overflow-hidden transition-transform duration-200 active:scale-[0.99] md:w-auto md:max-w-none"
-                >
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
+                {item.imageUrl && (
+                  <div className="aspect-[11/6] w-full bg-muted">
                     <img
-                      src={biz.coverImage}
-                      alt={biz.name}
-                      loading="lazy"
+                      src={item.imageUrl}
+                      alt={item.title}
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute left-3 top-3 rounded-full bg-navy/85 px-2.5 py-1 text-[11px] font-semibold text-navy-foreground backdrop-blur-xs">
-                      {biz.category}
-                    </span>
-                    <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-card/95 px-2.5 py-1 text-xs font-bold text-foreground shadow-xs">
-                      <Star className="h-3.5 w-3.5 fill-reward text-reward" />
-                      {biz.rating.toFixed(1)}
-                    </span>
                   </div>
+                )}
+                <div className="p-4">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                    <Sparkles className="h-3 w-3" /> {item.badge}
+                  </span>
+                  <h3 className="mt-2 font-display text-base font-extrabold">{item.title}</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">{item.subtitle}</p>
+                  {item.actionUrl && (
+                    <a
+                      href={item.actionUrl}
+                      target={item.actionUrl.startsWith("http") ? "_blank" : undefined}
+                      rel="noreferrer"
+                      className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-primary hover:underline"
+                    >
+                      Ver más <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-border bg-card/60 p-5 text-center text-xs text-muted-foreground">
+            Agrega eventos, avisos o promociones relámpago en la pestaña <strong>Recomendados</strong> de tu Google Sheets para mostrarlos aquí.
+          </div>
+        )}
+      </section>
 
-                  <div className="flex flex-1 flex-col p-4">
-                    <div className="inline-flex w-fit items-center gap-1 rounded-full bg-reward-soft px-2.5 py-1 text-[11px] font-bold text-reward-foreground">
-                      <Tag className="h-3 w-3 text-reward" />
-                      {biz.promoTag}
-                    </div>
+      {/* 4. COMERCIOS ALIADOS Y MICROSITIOS (Filtros por categoría + tarjetas clicables) */}
+      <section id="comercios-aliados" className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
+        <div className="flex snap-x gap-2 overflow-x-auto pb-3">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-extrabold transition-colors cursor-pointer ${
+                selectedCategory === cat
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-foreground hover:bg-muted"
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
 
-                    <h3 className="mt-2.5 font-display text-lg font-bold leading-snug text-foreground">
-                      {biz.name}
-                    </h3>
-                    <p className="mt-1 flex-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                      {biz.shortDescription}
-                    </p>
+        <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredAllies.map((ally) => (
+            <div
+              key={ally.slug}
+              onClick={() => setActiveMicrosite(ally)}
+              className="group cursor-pointer overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+            >
+              {ally.bannerUrl && (
+                <div className="aspect-[11/6] w-full overflow-hidden bg-muted">
+                  <img
+                    src={ally.bannerUrl}
+                    alt={ally.name}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                </div>
+              )}
 
-                    <div className="mt-4 grid grid-cols-2 gap-2">
-                      <Button
-                        variant="whatsapp"
-                        size="sm"
-                        className="h-10 rounded-xl text-xs"
-                        asChild
-                      >
-                        <a href={buildBusinessWhatsAppUrl(biz)} target="_blank" rel="noreferrer">
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          Pedir por WhatsApp
-                        </a>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-10 rounded-xl text-xs font-semibold"
-                        onClick={() => setSelectedBusiness(biz)}
-                      >
-                        Ver Micrositio
-                      </Button>
-                    </div>
-                  </div>
-                </article>
-              ))}
+              <div className="p-4">
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                  {ally.category}
+                </span>
+                <h3 className="mt-2 font-display text-lg font-extrabold text-foreground">
+                  {ally.name}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                  {ally.description}
+                </p>
+
+                {ally.promo && (
+                  <p className="mt-2.5 rounded-xl bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                    🎁 {ally.promo}
+                  </p>
+                )}
+
+                <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5 text-xs font-extrabold text-primary">
+                  <span>Ver Micrositio y Beneficios</span>
+                  <span>→</span>
+                </div>
+              </div>
             </div>
-          )}
-        </section>
+          ))}
+        </div>
+      </section>
 
-        <B2BSection />
-      </main>
+      {/* 5. INVITACIÓN A UNIRSE DESDE $99 AL MES */}
+      <div id="unete-section">
+        <JoinInvitationBanner />
+      </div>
 
-      <BusinessMicrositeSheet
-        business={selectedBusiness}
-        onClose={() => setSelectedBusiness(null)}
+      {/* 6. SECCIÓN TV EN VIVO AL FINAL DEL SCROLL */}
+      <LiveTvSection onTvPlayStart={() => setTvPlayCount((c) => c + 1)} />
+
+      {/* MODAL DE MICROSITIO DEL COMERCIO ALIADO */}
+      <MicrositeModal
+        ally={activeMicrosite}
+        onClose={() => setActiveMicrosite(null)}
       />
-      <RewardWheelSheet open={wheelOpen} onOpenChange={setWheelOpen} />
-
-      {/* 8. Barra inferior limpia */}
-      <BottomAppDock activeTab={activeTab} onSelectTab={handleMobileTab} />
-    </div>
+    </AppChrome>
   );
 }
