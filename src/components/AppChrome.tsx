@@ -1,17 +1,17 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CloudSun,
   Compass,
   Gamepad2,
   Home,
+  Lock,
   Pause,
   Play,
   Radio,
-  Repeat,
   Search,
-  Shuffle,
   SkipForward,
   Tv,
+  Volume2,
 } from "lucide-react";
 import {
   RADIO_CONTROL_CSV_URL,
@@ -36,6 +36,9 @@ interface ScheduleSlot {
   label: string;
 }
 
+const DEFAULT_SONG_DURATION_SEC = 210; // 3:30 min estándar por bloque musical
+const DEFAULT_SPOT_DURATION_SEC = 25; // 25 seg estándar por anuncio
+
 function parseCsvLine(line: string): string[] {
   return line
     .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
@@ -47,6 +50,29 @@ function getCurrentTimeHHMM(): string {
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   return `${hh}:${mm}`;
+}
+
+/**
+ * Baraja determinista sin repetición basada en semilla diaria (para que todos escuchen el mismo orden aleatorio sin repetir hasta agotar la lista)
+ */
+function deterministicShuffle<T>(items: T[], seed: number): T[] {
+  const arr = [...items];
+  let s = seed || 1;
+  const nextRand = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+interface LiveSlotResult {
+  track: TrackItem;
+  offsetSeconds: number;
+  remainingSeconds: number;
 }
 
 interface AppChromeProps {
@@ -66,6 +92,8 @@ export function AppChrome({
 }: AppChromeProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const preloadRef = useRef<HTMLAudioElement | null>(null);
+  const userWantsPlayRef = useRef<boolean>(false);
+  const wakeLockRef = useRef<any>(null);
 
   const [tracks, setTracks] = useState<TrackItem[]>(
     RADIO_PLAYLIST.map((t) => ({
@@ -84,17 +112,15 @@ export function AppChrome({
   const [radioLiveTitle, setRadioLiveTitle] = useState("Programa en Vivo · Mi Publiciudad");
   const [radioLiveUrl, setRadioLiveUrl] = useState("");
 
-  // Controles de reproducción
+  // Controles y estado en vivo
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isShuffle, setIsShuffle] = useState(true);
   const [currentTrack, setCurrentTrack] = useState<TrackItem | null>(null);
-  const [playedIndices, setPlayedIndices] = useState<number[]>([]);
-  const [songsSinceSpot, setSongsSinceSpot] = useState(0);
+  const [spotCountdown, setSpotCountdown] = useState<number>(0);
 
   // Clima Cholula
   const [weatherTemp, setWeatherTemp] = useState<string>("22°C · Cholula");
 
-  // Cargar Clima de San Pedro Cholula (Open-Meteo sin API key)
+  // Clima de San Pedro Cholula
   useEffect(() => {
     fetch(
       "https://api.open-meteo.com/v1/forecast?latitude=19.06&longitude=-98.30&current_weather=true"
@@ -138,7 +164,6 @@ export function AppChrome({
           const loaded: TrackItem[] = [];
           for (let i = 1; i < lines.length; i++) {
             const cols = parseCsvLine(lines[i]);
-            // 0:id | 1:titulo | 2:artista | 3:canal | 4:url
             const title = cols[1] || "";
             const artist = cols[2] || "Radio Mi Publiciudad";
             const channel = (cols[3] || "general").toLowerCase();
@@ -167,7 +192,7 @@ export function AppChrome({
             if (active === "SI" && src.startsWith("https://")) {
               loadedSpots.push({
                 title,
-                artist: "Comunidad Mi Publiciudad",
+                artist: "Patrocinador Mi Publiciudad",
                 channel: "spot",
                 src,
                 isSpot: true,
@@ -206,12 +231,13 @@ export function AppChrome({
   // Pausar radio si inicia video en TV en Vivo
   useEffect(() => {
     if (externalPauseSignal > 0 && audioRef.current && !audioRef.current.paused) {
+      userWantsPlayRef.current = false;
       audioRef.current.pause();
       setIsPlaying(false);
     }
   }, [externalPauseSignal]);
 
-  // Filtrar lista según canal activo (Control o Programación por hora)
+  // Canal activo por Control u horario
   const effectiveChannel = (() => {
     if (activeChannel !== "todos" && activeChannel !== "auto") return activeChannel;
     const nowHHMM = getCurrentTimeHHMM();
@@ -219,71 +245,188 @@ export function AppChrome({
     return match ? match.channel : activeChannel;
   })();
 
-  const filteredTracks = tracks.filter((t) => {
-    if (effectiveChannel === "todos" || effectiveChannel === "auto") return true;
-    if (effectiveChannel === "navidad") return t.channel === "navidad";
-    return t.channel !== "navidad";
-  });
+  const filteredTracks = useMemo(() => {
+    const base = tracks.filter((t) => {
+      if (effectiveChannel === "todos" || effectiveChannel === "auto") return true;
+      if (effectiveChannel === "navidad") return t.channel === "navidad";
+      return t.channel !== "navidad";
+    });
+    return base.length > 0 ? base : tracks;
+  }, [tracks, effectiveChannel]);
 
-  const activeList = filteredTracks.length > 0 ? filteredTracks : tracks;
+  /**
+   * Construye la programación continua sincronizada:
+   * - Orden aleatorio sin repetición hasta agotar todas las canciones
+   * - Inserta 1 Spot obligatorio cada 2 canciones
+   */
+  const masterTimeline = useMemo(() => {
+    if (filteredTracks.length === 0) return [];
+    const daySeed = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
+    const shuffledSongs = deterministicShuffle(filteredTracks, daySeed);
+    const shuffledSpots =
+      spots.length > 0 ? deterministicShuffle(spots, daySeed + 77) : [];
 
-  const pickNextTrack = (): TrackItem | null => {
+    const sequence: { track: TrackItem; durationSec: number }[] = [];
+    let spotCursor = 0;
+
+    shuffledSongs.forEach((song, idx) => {
+      sequence.push({ track: song, durationSec: DEFAULT_SONG_DURATION_SEC });
+      // Cada 2 canciones insertamos un spot
+      if ((idx + 1) % 2 === 0 && shuffledSpots.length > 0) {
+        sequence.push({
+          track: shuffledSpots[spotCursor % shuffledSpots.length],
+          durationSec: DEFAULT_SPOT_DURATION_SEC,
+        });
+        spotCursor += 1;
+      }
+    });
+
+    return sequence;
+  }, [filteredTracks, spots]);
+
+  /**
+   * Calcula qué pista y en qué segundo exacto está sonando en este instante global
+   */
+  const getLiveSyncedSlot = (extraAdvanceSec = 0): LiveSlotResult | null => {
     if (radioLiveActive && radioLiveUrl.startsWith("https://")) {
       return {
-        title: radioLiveTitle,
-        artist: "🔴 EN VIVO AHORA",
-        channel: "vivo",
-        src: radioLiveUrl,
+        track: {
+          title: radioLiveTitle,
+          artist: "🔴 EN VIVO AHORA",
+          channel: "vivo",
+          src: radioLiveUrl,
+        },
+        offsetSeconds: 0,
+        remainingSeconds: 3600,
       };
     }
 
-    // Insertar spot cada 3 canciones si hay spots disponibles
-    if (spots.length > 0 && songsSinceSpot >= 3 && !currentTrack?.isSpot) {
-      setSongsSinceSpot(0);
-      return spots[Math.floor(Math.random() * spots.length)];
+    if (masterTimeline.length === 0) return null;
+
+    const totalCycleSec = masterTimeline.reduce((acc, item) => acc + item.durationSec, 0);
+    const nowSec = Math.floor(Date.now() / 1000) + extraAdvanceSec;
+    let posInCycle = ((nowSec % totalCycleSec) + totalCycleSec) % totalCycleSec;
+
+    for (let i = 0; i < masterTimeline.length; i++) {
+      const slot = masterTimeline[i];
+      if (posInCycle < slot.durationSec) {
+        return {
+          track: slot.track,
+          offsetSeconds: posInCycle,
+          remainingSeconds: slot.durationSec - posInCycle,
+        };
+      }
+      posInCycle -= slot.durationSec;
     }
 
-    if (activeList.length === 0) return null;
-
-    let nextIdx = 0;
-    if (isShuffle) {
-      const remaining = activeList
-        .map((_, idx) => idx)
-        .filter((idx) => !playedIndices.includes(idx));
-      const pool = remaining.length > 0 ? remaining : activeList.map((_, idx) => idx);
-      nextIdx = pool[Math.floor(Math.random() * pool.length)];
-      setPlayedIndices(remaining.length > 0 ? [...playedIndices, nextIdx] : [nextIdx]);
-    } else {
-      const currentIdx = currentTrack
-        ? activeList.findIndex((t) => t.src === currentTrack.src)
-        : -1;
-      nextIdx = (currentIdx + 1) % activeList.length;
-    }
-
-    setSongsSinceSpot((prev) => prev + 1);
-    return activeList[nextIdx] || activeList[0];
+    return {
+      track: masterTimeline[0].track,
+      offsetSeconds: 0,
+      remainingSeconds: masterTimeline[0].durationSec,
+    };
   };
 
-  const playTrack = (track: TrackItem) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setCurrentTrack(track);
-    audio.src = track.src;
-    audio
-      .play()
-      .then(() => {
-        setIsPlaying(true);
-        if ("mediaSession" in navigator) {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: track.title,
-            artist: track.artist,
-            album: "Radio Mi Publiciudad · Cholula",
-          });
-        }
-      })
-      .catch(() => {
-        setIsPlaying(false);
+  // Mantener Wake Lock activo cuando el usuario reproduce radio para evitar suspensión en móvil
+  const requestWakeLock = async () => {
+    try {
+      if ("wakeLock" in navigator && !wakeLockRef.current) {
+        wakeLockRef.current = await (navigator as any).wakeLock.request("screen");
+        wakeLockRef.current?.addEventListener("release", () => {
+          wakeLockRef.current = null;
+        });
+      }
+    } catch {
+      // Ignorar si el dispositivo no lo soporta
+    }
+  };
+
+  const syncMediaSession = (track: TrackItem) => {
+    if (!("mediaSession" in navigator)) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title,
+      artist: track.artist,
+      album: track.isSpot
+        ? "Anuncio Aliado · Mi Publiciudad"
+        : "Radio en Vivo · Mi Publiciudad",
+    });
+
+    navigator.mediaSession.setActionHandler("play", () => {
+      userWantsPlayRef.current = true;
+      tuneToLiveStream();
+    });
+    navigator.mediaSession.setActionHandler("pause", () => {
+      userWantsPlayRef.current = false;
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    });
+
+    // Bloquear salto desde audífonos o pantalla bloqueada durante los spots
+    if (track.isSpot) {
+      navigator.mediaSession.setActionHandler("nexttrack", null);
+      navigator.mediaSession.setActionHandler("seekforward", null);
+    } else {
+      navigator.mediaSession.setActionHandler("nexttrack", () => {
+        handleManualSkip();
       });
+    }
+  };
+
+  /**
+   * Sintoniza el flujo en vivo en el punto exacto del reloj global
+   */
+  const tuneToLiveStream = (advanceSeconds = 0) => {
+    const audio = audioRef.current;
+    const slot = getLiveSyncedSlot(advanceSeconds);
+    if (!audio || !slot) return;
+
+    setCurrentTrack(slot.track);
+    if (slot.track.isSpot) {
+      setSpotCountdown(Math.max(1, Math.round(slot.remainingSeconds)));
+    } else {
+      setSpotCountdown(0);
+    }
+
+    // Precargar la siguiente pista para transición sin cortes en segundo plano
+    const nextSlot = getLiveSyncedSlot(advanceSeconds + slot.remainingSeconds + 2);
+    if (preloadRef.current && nextSlot && nextSlot.track.src !== slot.track.src) {
+      preloadRef.current.src = nextSlot.track.src;
+    }
+
+    const needsNewSrc = audio.src !== slot.track.src;
+    if (needsNewSrc) {
+      audio.src = slot.track.src;
+    }
+
+    const applySeekAndPlay = () => {
+      if (!radioLiveActive && slot.offsetSeconds > 2 && Number.isFinite(audio.duration) && audio.duration > 10) {
+        const safeOffset = slot.offsetSeconds % Math.max(1, Math.floor(audio.duration - 2));
+        if (Math.abs(audio.currentTime - safeOffset) > 3) {
+          try {
+            audio.currentTime = safeOffset;
+          } catch {
+            // Si aún no termina de cargar metadatos, se ajusta en onLoadedMetadata
+          }
+        }
+      }
+
+      audio
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+          syncMediaSession(slot.track);
+          requestWakeLock();
+        })
+        .catch(() => {
+          setIsPlaying(false);
+        });
+    };
+
+    if (needsNewSrc) {
+      audio.onloadedmetadata = () => {
+        applySeekAndPlay();
+      };
+    }
+    applySeekAndPlay();
   };
 
   const handleTogglePlay = () => {
@@ -291,75 +434,89 @@ export function AppChrome({
     if (!audio) return;
 
     if (isPlaying) {
+      userWantsPlayRef.current = false;
       audio.pause();
       setIsPlaying(false);
       return;
     }
 
-    if (radioLiveActive && radioLiveUrl.startsWith("https://")) {
-      playTrack({
-        title: radioLiveTitle,
-        artist: "🔴 EN VIVO AHORA",
-        channel: "vivo",
-        src: radioLiveUrl,
-      });
-      return;
-    }
-
-    if (currentTrack && audio.src) {
-      audio
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => {
-          const next = pickNextTrack();
-          if (next) playTrack(next);
-        });
-    } else {
-      const first = pickNextTrack();
-      if (first) playTrack(first);
-    }
+    userWantsPlayRef.current = true;
+    tuneToLiveStream(0);
   };
 
-  const handleNext = () => {
-    const next = pickNextTrack();
-    if (next) playTrack(next);
+  // Botón Siguiente (bloqueado durante anuncios/spots)
+  const handleManualSkip = () => {
+    if (currentTrack?.isSpot) return;
+    userWantsPlayRef.current = true;
+    // Avanza un bloque completo para caer en la siguiente pista (o en el spot si toca cada 2 canciones)
+    const currentSlot = getLiveSyncedSlot(0);
+    const jump = currentSlot ? currentSlot.remainingSeconds + 1 : DEFAULT_SONG_DURATION_SEC;
+    tuneToLiveStream(jump);
   };
 
-  // Inicializar primer título visible sin auto-play forzado
+  // Vigía continuo (Watchdog): evita que la música se detenga en celular y actualiza cuenta regresiva del spot
   useEffect(() => {
-    if (!currentTrack && activeList.length > 0) {
-      setCurrentTrack(
-        radioLiveActive && radioLiveUrl
-          ? { title: radioLiveTitle, artist: "🔴 EN VIVO AHORA", channel: "vivo", src: radioLiveUrl }
-          : activeList[0]
-      );
+    const interval = window.setInterval(() => {
+      if (currentTrack?.isSpot) {
+        setSpotCountdown((prev) => (prev > 1 ? prev - 1 : 0));
+      }
+
+      const audio = audioRef.current;
+      if (!audio || !userWantsPlayRef.current) return;
+
+      // Si el usuario quiere escuchar pero el audio se pausó o quedó atascado en segundo plano, reanudar
+      if (audio.paused && !audio.ended) {
+        audio
+          .play()
+          .then(() => setIsPlaying(true))
+          .catch(() => tuneToLiveStream(1));
+      }
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [currentTrack]);
+
+  // Mostrar título sincronizado en vivo desde que abre la app (sin auto-play)
+  useEffect(() => {
+    if (!isPlaying) {
+      const initialSlot = getLiveSyncedSlot(0);
+      if (initialSlot) setCurrentTrack(initialSlot.track);
     }
-  }, [activeList.length, radioLiveActive, radioLiveTitle, radioLiveUrl]);
+  }, [masterTimeline, radioLiveActive, radioLiveTitle, radioLiveUrl]);
+
+  const isSpotPlaying = Boolean(currentTrack?.isSpot);
 
   const sectionLabel = radioLiveActive
-    ? "🔴 Transmisión en Vivo"
-    : currentTrack?.isSpot
-    ? "Espacio Aliado"
-    : `Sección: ${effectiveChannel.toUpperCase()} · ${
-        isShuffle ? "Aleatorio" : "Continuo"
-      }`;
+    ? "🔴 Transmisión en Vivo · Sincronizada"
+    : isSpotPlaying
+    ? `📢 Espacio Aliado · No se puede saltar${spotCountdown > 0 ? ` (${spotCountdown}s)` : ""}`
+    : `🔴 Radio en Vivo · Aleatorio sin repetición`;
 
   return (
-    <div className="min-h-screen bg-background pb-48 text-foreground">
-      {/* Motor de audio único permanente */}
+    <div className="min-h-screen bg-background pb-40 text-foreground">
+      {/* Motor de audio único permanente con autorecuperación en móvil */}
       <audio
         ref={audioRef}
         preload="auto"
-        onEnded={handleNext}
+        onEnded={() => {
+          if (userWantsPlayRef.current) tuneToLiveStream(1);
+        }}
+        onStalled={() => {
+          if (userWantsPlayRef.current && audioRef.current) {
+            audioRef.current.play().catch(() => tuneToLiveStream(2));
+          }
+        }}
         onError={() => {
-          if (!radioLiveActive) handleNext();
+          if (userWantsPlayRef.current && !radioLiveActive) {
+            tuneToLiveStream(DEFAULT_SONG_DURATION_SEC);
+          }
         }}
       />
       <audio ref={preloadRef} preload="metadata" className="hidden" />
 
-      {/* ENCABEZADO SUPERIOR FIJO (Logo + Clima sobre fondo difuminado + Botón Únete amarillo) */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/85 text-white backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-3 py-2.5 md:px-6">
+      {/* ENCABEZADO SUPERIOR FIJO + BARRA DE BÚSQUEDA GRANDE ARRIBA */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/95 text-white shadow-md backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-3 pt-2.5 pb-2 md:px-6">
           <div>
             <button
               type="button"
@@ -382,40 +539,43 @@ export function AppChrome({
             Únete
           </button>
         </div>
-      </header>
 
-      {/* CONTENIDO PRINCIPAL */}
-      <main>{children}</main>
-
-      {/* DOCK INFERIOR FIJO: Búsqueda + Radio Grande + Iconos del Menú */}
-      <div className="fixed inset-x-0 bottom-0 z-40 shadow-2xl">
-        {/* Barra de búsqueda fija */}
-        <div className="border-t border-border bg-card/95 px-3 py-2 backdrop-blur-md">
-          <div className="mx-auto flex max-w-6xl items-center gap-2 rounded-full border border-border bg-background px-3.5 py-1.5">
-            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+        {/* Barra de búsqueda grande fijada arriba */}
+        <div className="mx-auto max-w-6xl px-3 pb-3 md:px-6">
+          <div className="flex items-center gap-2.5 rounded-2xl border-2 border-amber-400/60 bg-white px-4 py-2.5 text-slate-950 shadow-inner focus-within:border-amber-400">
+            <Search className="h-5 w-5 shrink-0 text-slate-500" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Buscar comercios, promociones, café, clases..."
-              className="w-full bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none sm:text-sm"
+              placeholder="Buscar comercios, promociones, café, clases en Cholula..."
+              className="w-full bg-transparent text-sm font-semibold text-slate-950 placeholder:text-slate-500 focus:outline-none sm:text-base"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange("")}
-                className="text-xs font-bold text-primary cursor-pointer"
+                className="rounded-lg bg-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-800 hover:bg-slate-300 cursor-pointer"
               >
                 Limpiar
               </button>
             )}
           </div>
         </div>
+      </header>
 
-        {/* Barra de Radio Grande (estilo boceto rojo/oscuro con Play grande, Siguiente y Aleatorio/Continuo) */}
+      {/* CONTENIDO PRINCIPAL */}
+      <main>{children}</main>
+
+      {/* DOCK INFERIOR FIJO: Radio en Vivo Sincronizada + Iconos del Menú */}
+      <div className="fixed inset-x-0 bottom-0 z-40 shadow-2xl">
         <div
           className={`${
-            radioLiveActive ? "bg-red-700" : "bg-red-600"
+            isSpotPlaying
+              ? "bg-amber-600"
+              : radioLiveActive
+              ? "bg-red-700"
+              : "bg-red-600"
           } px-3 py-2.5 text-white transition-colors`}
         >
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
@@ -424,7 +584,7 @@ export function AppChrome({
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                aria-label={isPlaying ? "Pausar radio" : "Reproducir radio"}
+                aria-label={isPlaying ? "Pausar radio" : "Sintonizar radio en vivo"}
                 className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-slate-950 bg-white text-slate-950 shadow-md transition-transform active:scale-95 cursor-pointer"
               >
                 {isPlaying ? (
@@ -434,54 +594,52 @@ export function AppChrome({
                 )}
               </button>
 
-              {/* Botón Siguiente */}
-              <button
-                type="button"
-                onClick={handleNext}
-                aria-label="Siguiente pista"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40 cursor-pointer"
-              >
-                <SkipForward className="h-5 w-5 fill-current" />
-              </button>
+              {/* Botón Siguiente (se oculta/bloquea automáticamente durante los anuncios) */}
+              {!isSpotPlaying ? (
+                <button
+                  type="button"
+                  onClick={handleManualSkip}
+                  aria-label="Siguiente pista"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/25 text-white hover:bg-black/40 cursor-pointer"
+                >
+                  <SkipForward className="h-5 w-5 fill-current" />
+                </button>
+              ) : (
+                <div
+                  title="Anuncio en curso"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-black/30 text-white/90"
+                >
+                  <Lock className="h-4 w-4" />
+                </div>
+              )}
             </div>
 
-            {/* Nombre de la canción y Sección */}
+            {/* Nombre de la canción / anuncio y estado en vivo */}
             <div className="min-w-0 flex-1">
               <p className="truncate font-display text-sm font-extrabold text-white sm:text-base">
                 {radioLiveActive
                   ? radioLiveTitle
                   : currentTrack?.title || "Radio Mi Publiciudad"}
               </p>
-              <p className="truncate text-[11px] font-semibold text-white/90">
+              <p className="truncate text-[11px] font-semibold text-white/95">
                 {sectionLabel}
               </p>
             </div>
 
-            {/* Interruptor Aleatorio vs Continuo */}
-            {!radioLiveActive && (
-              <button
-                type="button"
-                onClick={() => setIsShuffle((prev) => !prev)}
-                title={
-                  isShuffle
-                    ? "Modo Aleatorio activo (toca para cambiar a Continuo)"
-                    : "Modo Continuo en orden (toca para cambiar a Aleatorio)"
-                }
-                className="flex shrink-0 items-center gap-1 rounded-full bg-black/30 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-black/45 cursor-pointer"
-              >
-                {isShuffle ? (
-                  <>
-                    <Shuffle className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Aleatorio</span>
-                  </>
-                ) : (
-                  <>
-                    <Repeat className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Continuo</span>
-                  </>
-                )}
-              </button>
-            )}
+            {/* Indicador EN VIVO */}
+            <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-black/30 px-3 py-1.5 text-[11px] font-extrabold text-white">
+              {isSpotPlaying ? (
+                <>
+                  <Volume2 className="h-3.5 w-3.5 animate-pulse" />
+                  <span>SPOT</span>
+                </>
+              ) : (
+                <>
+                  <Radio className="h-3.5 w-3.5 animate-pulse text-amber-300" />
+                  <span>EN VIVO</span>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
