@@ -5,6 +5,7 @@ import {
   Gamepad2,
   Home,
   Lock,
+  MapPin,
   Pause,
   Play,
   Radio,
@@ -53,7 +54,7 @@ function getCurrentTimeHHMM(): string {
 }
 
 /**
- * Baraja determinista sin repetición basada en semilla diaria (para que todos escuchen el mismo orden aleatorio sin repetir hasta agotar la lista)
+ * Baraja determinista sin repetición basada en semilla diaria
  */
 function deterministicShuffle<T>(items: T[], seed: number): T[] {
   const arr = [...items];
@@ -94,6 +95,8 @@ export function AppChrome({
   const preloadRef = useRef<HTMLAudioElement | null>(null);
   const userWantsPlayRef = useRef<boolean>(false);
   const wakeLockRef = useRef<any>(null);
+  const songsCountRef = useRef<number>(0);
+  const spotIndexRef = useRef<number>(0);
 
   const [tracks, setTracks] = useState<TrackItem[]>(
     RADIO_PLAYLIST.map((t) => ({
@@ -117,21 +120,66 @@ export function AppChrome({
   const [currentTrack, setCurrentTrack] = useState<TrackItem | null>(null);
   const [spotCountdown, setSpotCountdown] = useState<number>(0);
 
-  // Clima Cholula
-  const [weatherTemp, setWeatherTemp] = useState<string>("22°C · Cholula");
+  // Clima Cholula / Ubicación dinámica
+  const [weatherTemp, setWeatherTemp] = useState<string>("22°C · San Pedro Cholula");
+  const [locatingWeather, setLocatingWeather] = useState<boolean>(false);
 
-  // Clima de San Pedro Cholula
-  useEffect(() => {
-    fetch(
-      "https://api.open-meteo.com/v1/forecast?latitude=19.06&longitude=-98.30&current_weather=true"
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.current_weather?.temperature !== undefined) {
-          setWeatherTemp(`${Math.round(data.current_weather.temperature)}°C · San Pedro Cholula`);
+  const updateWeatherByLocation = (forcePrompt = false) => {
+    const fetchWeatherForCoords = async (lat: number, lon: number, fallbackCity?: string) => {
+      try {
+        const weatherRes = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`
+        );
+        const weatherData = weatherRes.ok ? await weatherRes.json() : null;
+        const temp =
+          weatherData?.current_weather?.temperature !== undefined
+            ? `${Math.round(weatherData.current_weather.temperature)}°C`
+            : "22°C";
+
+        let cityName = fallbackCity || "San Pedro Cholula";
+        if (!fallbackCity) {
+          const geoRes = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10&accept-language=es`
+          );
+          if (geoRes.ok) {
+            const geoData = await geoRes.json();
+            const addr = geoData?.address || {};
+            cityName =
+              addr.city ||
+              addr.town ||
+              addr.municipality ||
+              addr.village ||
+              addr.county ||
+              "Tu ubicación";
+          }
         }
-      })
-      .catch(() => {});
+
+        setWeatherTemp(`${temp} · ${cityName}`);
+      } catch {
+        // Mantiene el valor actual si falla la conexión
+      } finally {
+        setLocatingWeather(false);
+      }
+    };
+
+    if ("geolocation" in navigator) {
+      if (forcePrompt) setLocatingWeather(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          fetchWeatherForCoords(pos.coords.latitude, pos.coords.longitude);
+        },
+        () => {
+          fetchWeatherForCoords(19.06, -98.30, "San Pedro Cholula");
+        },
+        { timeout: 6000, maximumAge: forcePrompt ? 0 : 600000 }
+      );
+    } else {
+      fetchWeatherForCoords(19.06, -98.30, "San Pedro Cholula");
+    }
+  };
+
+  useEffect(() => {
+    updateWeatherByLocation(false);
   }, []);
 
   // Cargar Control, Canciones, Spots y Programación desde Google Sheets
@@ -186,9 +234,7 @@ export function AppChrome({
           const loadedSpots: TrackItem[] = [];
           for (let i = 1; i < lines.length; i++) {
             const cols = parseCsvLine(lines[i]);
-            // Ignora la fila solo si tú escribiste explícitamente "NO" en alguna celda
             if (cols.some((c) => c.toUpperCase() === "NO")) continue;
-            // Busca automáticamente la URL https:// en cualquier columna de la fila
             const src = cols.find((c) => c.startsWith("https://")) || "";
             const title =
               cols.find((c) => c && !c.startsWith("https://") && c.toUpperCase() !== "SI") ||
@@ -207,6 +253,7 @@ export function AppChrome({
         })
         .catch(() => {});
     }
+
     if (RADIO_SCHEDULE_CSV_URL) {
       fetch(RADIO_SCHEDULE_CSV_URL)
         .then((r) => (r.ok ? r.text() : ""))
@@ -258,9 +305,7 @@ export function AppChrome({
   }, [tracks, effectiveChannel]);
 
   /**
-   * Construye la programación continua sincronizada:
-   * - Orden aleatorio sin repetición hasta agotar todas las canciones
-   * - Inserta 1 Spot obligatorio cada 2 canciones
+   * Programación continua sincronizada: aleatorio sin repetición + 1 spot cada 2 canciones
    */
   const masterTimeline = useMemo(() => {
     if (filteredTracks.length === 0) return [];
@@ -274,7 +319,6 @@ export function AppChrome({
 
     shuffledSongs.forEach((song, idx) => {
       sequence.push({ track: song, durationSec: DEFAULT_SONG_DURATION_SEC });
-      // Cada 2 canciones insertamos un spot
       if ((idx + 1) % 2 === 0 && shuffledSpots.length > 0) {
         sequence.push({
           track: shuffledSpots[spotCursor % shuffledSpots.length],
@@ -288,7 +332,7 @@ export function AppChrome({
   }, [filteredTracks, spots]);
 
   /**
-   * Calcula qué pista y en qué segundo exacto está sonando en este instante global
+   * Calcula qué pista y segundo exacto está sonando en este instante global
    */
   const getLiveSyncedSlot = (extraAdvanceSec = 0): LiveSlotResult | null => {
     if (radioLiveActive && radioLiveUrl.startsWith("https://")) {
@@ -329,7 +373,6 @@ export function AppChrome({
     };
   };
 
-  // Mantener Wake Lock activo cuando el usuario reproduce radio para evitar suspensión en móvil
   const requestWakeLock = async () => {
     try {
       if ("wakeLock" in navigator && !wakeLockRef.current) {
@@ -338,9 +381,7 @@ export function AppChrome({
           wakeLockRef.current = null;
         });
       }
-    } catch {
-      // Ignorar si el dispositivo no lo soporta
-    }
+    } catch {}
   };
 
   const syncMediaSession = (track: TrackItem) => {
@@ -355,7 +396,7 @@ export function AppChrome({
 
     navigator.mediaSession.setActionHandler("play", () => {
       userWantsPlayRef.current = true;
-      tuneToLiveStream();
+      tuneToLiveStream(0, false);
     });
     navigator.mediaSession.setActionHandler("pause", () => {
       userWantsPlayRef.current = false;
@@ -363,7 +404,6 @@ export function AppChrome({
       setIsPlaying(false);
     });
 
-    // Bloquear salto desde audífonos o pantalla bloqueada durante los spots
     if (track.isSpot) {
       navigator.mediaSession.setActionHandler("nexttrack", null);
       navigator.mediaSession.setActionHandler("seekforward", null);
@@ -374,41 +414,31 @@ export function AppChrome({
     }
   };
 
-  /**
-   * Sintoniza el flujo en vivo en el punto exacto del reloj global
-   */
-  const tuneToLiveStream = (advanceSeconds = 0) => {
+  const playDirectTrack = (track: TrackItem, seekOffsetSec = 0, durationHintSec = 25) => {
     const audio = audioRef.current;
-    const slot = getLiveSyncedSlot(advanceSeconds);
-    if (!audio || !slot) return;
+    if (!audio) return;
 
-    setCurrentTrack(slot.track);
-    if (slot.track.isSpot) {
-      setSpotCountdown(Math.max(1, Math.round(slot.remainingSeconds)));
-    } else {
-      setSpotCountdown(0);
-    }
+    setCurrentTrack(track);
+    setSpotCountdown(track.isSpot ? durationHintSec : 0);
 
-    // Precargar la siguiente pista para transición sin cortes en segundo plano
-    const nextSlot = getLiveSyncedSlot(advanceSeconds + slot.remainingSeconds + 2);
-    if (preloadRef.current && nextSlot && nextSlot.track.src !== slot.track.src) {
-      preloadRef.current.src = nextSlot.track.src;
-    }
-
-    const needsNewSrc = audio.src !== slot.track.src;
+    const needsNewSrc = audio.src !== track.src;
     if (needsNewSrc) {
-      audio.src = slot.track.src;
+      audio.src = track.src;
     }
 
-    const applySeekAndPlay = () => {
-      if (!radioLiveActive && slot.offsetSeconds > 2 && Number.isFinite(audio.duration) && audio.duration > 10) {
-        const safeOffset = slot.offsetSeconds % Math.max(1, Math.floor(audio.duration - 2));
+    const startPlayback = () => {
+      if (
+        !track.isSpot &&
+        !radioLiveActive &&
+        seekOffsetSec > 2 &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 10
+      ) {
+        const safeOffset = seekOffsetSec % Math.max(1, Math.floor(audio.duration - 2));
         if (Math.abs(audio.currentTime - safeOffset) > 3) {
           try {
             audio.currentTime = safeOffset;
-          } catch {
-            // Si aún no termina de cargar metadatos, se ajusta en onLoadedMetadata
-          }
+          } catch {}
         }
       }
 
@@ -416,7 +446,7 @@ export function AppChrome({
         .play()
         .then(() => {
           setIsPlaying(true);
-          syncMediaSession(slot.track);
+          syncMediaSession(track);
           requestWakeLock();
         })
         .catch(() => {
@@ -425,11 +455,39 @@ export function AppChrome({
     };
 
     if (needsNewSrc) {
-      audio.onloadedmetadata = () => {
-        applySeekAndPlay();
-      };
+      audio.onloadedmetadata = startPlayback;
     }
-    applySeekAndPlay();
+    startPlayback();
+  };
+
+  /**
+   * Sintoniza el flujo en vivo e impone 1 spot obligatorio cada 2 canciones
+   */
+  const tuneToLiveStream = (advanceSeconds = 0, trackEndedNaturally = false) => {
+    if (trackEndedNaturally && !currentTrack?.isSpot && !radioLiveActive && spots.length > 0) {
+      songsCountRef.current += 1;
+      if (songsCountRef.current >= 2) {
+        songsCountRef.current = 0;
+        const chosenSpot = spots[spotIndexRef.current % spots.length];
+        spotIndexRef.current += 1;
+        playDirectTrack(chosenSpot, 0, DEFAULT_SPOT_DURATION_SEC);
+        return;
+      }
+    }
+
+    const slot = getLiveSyncedSlot(advanceSeconds);
+    if (!slot) return;
+
+    const nextSlot = getLiveSyncedSlot(advanceSeconds + slot.remainingSeconds + 2);
+    if (preloadRef.current && nextSlot && nextSlot.track.src !== slot.track.src) {
+      preloadRef.current.src = nextSlot.track.src;
+    }
+
+    playDirectTrack(
+      slot.track,
+      slot.offsetSeconds,
+      Math.max(1, Math.round(slot.remainingSeconds))
+    );
   };
 
   const handleTogglePlay = () => {
@@ -444,20 +502,18 @@ export function AppChrome({
     }
 
     userWantsPlayRef.current = true;
-    tuneToLiveStream(0);
+    tuneToLiveStream(0, false);
   };
 
-  // Botón Siguiente (bloqueado durante anuncios/spots)
   const handleManualSkip = () => {
     if (currentTrack?.isSpot) return;
     userWantsPlayRef.current = true;
-    // Avanza un bloque completo para caer en la siguiente pista (o en el spot si toca cada 2 canciones)
     const currentSlot = getLiveSyncedSlot(0);
     const jump = currentSlot ? currentSlot.remainingSeconds + 1 : DEFAULT_SONG_DURATION_SEC;
-    tuneToLiveStream(jump);
+    tuneToLiveStream(jump, true);
   };
 
-  // Vigía continuo (Watchdog): evita que la música se detenga en celular y actualiza cuenta regresiva del spot
+  // Vigía continuo (Watchdog): evita cortes en celular y actualiza cuenta regresiva del spot
   useEffect(() => {
     const interval = window.setInterval(() => {
       if (currentTrack?.isSpot) {
@@ -467,19 +523,18 @@ export function AppChrome({
       const audio = audioRef.current;
       if (!audio || !userWantsPlayRef.current) return;
 
-      // Si el usuario quiere escuchar pero el audio se pausó o quedó atascado en segundo plano, reanudar
       if (audio.paused && !audio.ended) {
         audio
           .play()
           .then(() => setIsPlaying(true))
-          .catch(() => tuneToLiveStream(1));
+          .catch(() => tuneToLiveStream(1, false));
       }
     }, 1000);
 
     return () => window.clearInterval(interval);
   }, [currentTrack]);
 
-  // Mostrar título sincronizado en vivo desde que abre la app (sin auto-play)
+  // Mostrar título sincronizado en vivo al cargar la app
   useEffect(() => {
     if (!isPlaying) {
       const initialSlot = getLiveSyncedSlot(0);
@@ -502,16 +557,16 @@ export function AppChrome({
         ref={audioRef}
         preload="auto"
         onEnded={() => {
-          if (userWantsPlayRef.current) tuneToLiveStream(1);
+          if (userWantsPlayRef.current) tuneToLiveStream(1, true);
         }}
         onStalled={() => {
           if (userWantsPlayRef.current && audioRef.current) {
-            audioRef.current.play().catch(() => tuneToLiveStream(2));
+            audioRef.current.play().catch(() => tuneToLiveStream(2, false));
           }
         }}
         onError={() => {
           if (userWantsPlayRef.current && !radioLiveActive) {
-            tuneToLiveStream(DEFAULT_SONG_DURATION_SEC);
+            tuneToLiveStream(DEFAULT_SONG_DURATION_SEC, false);
           }
         }}
       />
@@ -528,10 +583,16 @@ export function AppChrome({
             >
               Mi Publiciudad
             </button>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-              <CloudSun className="h-3.5 w-3.5" />
-              <span>{weatherTemp}</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => updateWeatherByLocation(true)}
+              title="Actualizar clima según tu ubicación actual"
+              className="mt-0.5 flex items-center gap-1.5 text-left text-xs font-semibold text-amber-300 transition-opacity hover:opacity-85 cursor-pointer"
+            >
+              <CloudSun className="h-3.5 w-3.5 shrink-0" />
+              <span>{locatingWeather ? "Ubicando clima..." : weatherTemp}</span>
+              <MapPin className="h-3 w-3 shrink-0 opacity-80" />
+            </button>
           </div>
 
           <button
@@ -597,7 +658,7 @@ export function AppChrome({
                 )}
               </button>
 
-              {/* Botón Siguiente (se oculta/bloquea automáticamente durante los anuncios) */}
+              {/* Botón Siguiente (se bloquea automáticamente durante los anuncios) */}
               {!isSpotPlaying ? (
                 <button
                   type="button"
