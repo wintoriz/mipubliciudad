@@ -186,10 +186,14 @@ export function AppChrome({
           const loadedSpots: TrackItem[] = [];
           for (let i = 1; i < lines.length; i++) {
             const cols = parseCsvLine(lines[i]);
-            const active = (cols[0] || "SI").toUpperCase();
-            const title = cols[1] || "Anuncio Aliado";
-            const src = cols[2] || cols[3] || "";
-            if (active === "SI" && src.startsWith("https://")) {
+            // Ignora la fila solo si tú escribiste explícitamente "NO" en alguna celda
+            if (cols.some((c) => c.toUpperCase() === "NO")) continue;
+            // Busca automáticamente la URL https:// en cualquier columna de la fila
+            const src = cols.find((c) => c.startsWith("https://")) || "";
+            const title =
+              cols.find((c) => c && !c.startsWith("https://") && c.toUpperCase() !== "SI") ||
+              "Anuncio Aliado";
+            if (src) {
               loadedSpots.push({
                 title,
                 artist: "Patrocinador Mi Publiciudad",
@@ -203,7 +207,6 @@ export function AppChrome({
         })
         .catch(() => {});
     }
-
     if (RADIO_SCHEDULE_CSV_URL) {
       fetch(RADIO_SCHEDULE_CSV_URL)
         .then((r) => (r.ok ? r.text() : ""))
