@@ -26,6 +26,7 @@ import {
 } from "@/config";
 
 interface GameCardItem {
+  order: number;
   title: string;
   subtitle: string;
   imageUrl: string;
@@ -46,6 +47,22 @@ function parseCsvLine(line: string): string[] {
     .map((cell) => cell.replace(/^"|"$/g, "").trim());
 }
 
+/**
+ * Convierte cualquier enlace de compartir de Google Drive en URL directa embebible en <img>
+ */
+function normalizeDriveImageUrl(rawUrl: string): string {
+  const url = (rawUrl || "").trim();
+  if (!url) return "";
+  const match =
+    url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+    url.match(/drive\.google\.com\/uc\?(?:export=view&)?id=([a-zA-Z0-9_-]+)/);
+  if (match && match[1]) {
+    return `https://lh3.googleusercontent.com/d/${match[1]}`;
+  }
+  return url;
+}
+
 export const Route = createFileRoute("/")({
   component: Index,
 });
@@ -58,12 +75,14 @@ function Index() {
   const [monthlyVisits, setMonthlyVisits] = useState("6,200+");
   const [games, setGames] = useState<GameCardItem[]>([
     {
+      order: 1,
       title: "Rally Cholula",
       subtitle: "Responde y gana cupones al instante",
       imageUrl: "",
       route: "https://wintoriz.github.io/rally-mipubliciudad/",
     },
     {
+      order: 2,
       title: "Ruleta de Premios",
       subtitle: "Gira y descubre beneficios locales",
       imageUrl: "",
@@ -76,7 +95,7 @@ function Index() {
 
   const gamesRowRef = useRef<HTMLDivElement | null>(null);
 
-  // Cargar métricas de comunidad desde Control (opcional, con valores base activos)
+  // Cargar métricas de comunidad desde Control
   useEffect(() => {
     if (!RADIO_CONTROL_CSV_URL) return;
     fetch(RADIO_CONTROL_CSV_URL)
@@ -149,11 +168,13 @@ function Index() {
             facebook: get("facebook"),
             tiktok: get("tiktok"),
             web: get("web"),
-            bannerUrl: get("banner_micrositio_url") || get("imagen_url", 7),
+            bannerUrl: normalizeDriveImageUrl(
+              get("banner_micrositio_url") || get("imagen_url", 7)
+            ),
             galleryUrls: galleryRaw
               ? galleryRaw
                   .split("|")
-                  .map((u) => u.trim())
+                  .map((u) => normalizeDriveImageUrl(u))
                   .filter(Boolean)
               : [],
           });
@@ -163,7 +184,7 @@ function Index() {
       .catch(() => {});
   }, []);
 
-  // Cargar Portadas de Juegos (pestaña Juegos)
+  // Cargar Portadas de Juegos (pestaña Juegos: activo | orden | titulo | subtitulo | imagen_fondo_url | ruta_juego)
   useEffect(() => {
     if (!GAMES_SHEET_CSV_URL) return;
     fetch(GAMES_SHEET_CSV_URL)
@@ -175,14 +196,19 @@ function Index() {
         for (let i = 1; i < lines.length; i++) {
           const cols = parseCsvLine(lines[i]);
           if ((cols[0] || "").toUpperCase() !== "SI") continue;
+          const orderNum = Number(cols[1]);
           loaded.push({
+            order: Number.isFinite(orderNum) && orderNum > 0 ? orderNum : i,
             title: cols[2] || "Juego Local",
             subtitle: cols[3] || "",
-            imageUrl: cols[4] || "",
+            imageUrl: normalizeDriveImageUrl(cols[4] || ""),
             route: cols[5] || "#juega-y-gana",
           });
         }
-        if (loaded.length > 0) setGames(loaded);
+        if (loaded.length > 0) {
+          loaded.sort((a, b) => a.order - b.order);
+          setGames(loaded);
+        }
       })
       .catch(() => {});
   }, []);
@@ -203,7 +229,7 @@ function Index() {
             badge: cols[2] || "Recomendado",
             title: cols[3] || "",
             subtitle: cols[4] || "",
-            imageUrl: cols[5] || "",
+            imageUrl: normalizeDriveImageUrl(cols[5] || ""),
             actionUrl: cols[6] || "#comercios-aliados",
           });
         }
