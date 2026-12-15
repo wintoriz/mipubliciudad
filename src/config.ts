@@ -55,7 +55,7 @@ export const RECOMMENDED_SHEET_CSV_URL =
   "https://docs.google.com/spreadsheets/d/1y4WBoLvfw7JzMHDLbG0FDD7GLU7-8SBOytjj5hjbmpM/gviz/tq?tqx=out:csv&sheet=Recomendados";
 
 export const GAMES_SHEET_CSV_URL =
-  "https://docs.google.com/spreadsheets/d/1y4WBoLvfw7JzMHDLbG0FDD7GLU7-8SBOytjj5hjbmpM/gviz/tq?tqx=out:csv&sheet=Juegos";
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=1267716325&single=true&output=csv";
 
 export const TV_PROGRAMMING_CSV_URL =
   "https://docs.google.com/spreadsheets/d/1NQzK8bEZIrNtjDBGldeujRqNFEXRWxUH5JiEed8n6ug/gviz/tq?tqx=out:csv&sheet=TV_Programacion";
