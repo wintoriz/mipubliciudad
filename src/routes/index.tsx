@@ -51,13 +51,6 @@ function parseCsvLine(line: string): string[] {
  * Convierte cualquier enlace de compartir de Google Drive en URL directa embebible en <img>
  */
 function normalizeDriveImageUrl(rawUrl: string): string {
-  function normalizeSearchText(text: string): string {
-  return (text || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim();
-}
   const url = (rawUrl || "").trim();
   if (!url) return "";
   const match =
@@ -252,30 +245,22 @@ function Index() {
   }, [allies]);
 
   const filteredAllies = useMemo(() => {
-    const q = normalizeSearchText(searchQuery);
     return allies.filter((ally) => {
-      // Si el usuario está escribiendo una búsqueda, busca en TODAS las categorías automáticamente
       const matchesCat =
-        q.length > 0 ||
         selectedCategory === "Todos" ||
         ally.category.toLowerCase() === selectedCategory.toLowerCase();
-
+      const q = searchQuery.trim().toLowerCase();
       if (!q) return matchesCat;
-
-      const searchableBlob = normalizeSearchText(
-        [
-          ally.name,
-          ally.category,
-          ally.description,
-          ally.story,
-          ally.promo,
-          ally.address,
-        ].join(" ")
+      return (
+        matchesCat &&
+        (ally.name.toLowerCase().includes(q) ||
+          ally.category.toLowerCase().includes(q) ||
+          ally.description.toLowerCase().includes(q) ||
+          ally.promo.toLowerCase().includes(q))
       );
-
-      return matchesCat && searchableBlob.includes(q);
     });
   }, [allies, selectedCategory, searchQuery]);
+
   const navigateToSection = (sectionId: string) => {
     const el = document.getElementById(sectionId);
     if (el) {
@@ -475,27 +460,8 @@ function Index() {
         )}
       </section>
 
-
-      
       {/* 4. COMERCIOS ALIADOS Y MICROSITIOS */}
       <section id="comercios-aliados" className="mx-auto max-w-6xl px-3 pt-6 md:px-6">
-{searchQuery.trim() && (
-          <div className="mb-3 flex items-center justify-between rounded-xl bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary">
-            <span>
-              {filteredAllies.length === 1
-                ? `1 resultado para "${searchQuery}"`
-                : `${filteredAllies.length} resultados para "${searchQuery}"`}
-            </span>
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="underline cursor-pointer"
-            >
-              Ver todos
-            </button>
-          </div>
-        )}
-        
         <div className="flex snap-x gap-2 overflow-x-auto pb-3">
           {categories.map((cat) => (
             <button
