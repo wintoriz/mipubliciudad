@@ -52,7 +52,7 @@ export const RADIO_CONTROL_CSV_URL =
   "https://docs.google.com/spreadsheets/d/1NQzK8bEZIrNtjDBGldeujRqNFEXRWxUH5JiEed8n6ug/gviz/tq?tqx=out:csv&sheet=Control";
 // === NUEVAS CONEXIONES GOOGLE SHEETS ===
 export const RECOMMENDED_SHEET_CSV_URL =
-  "https://docs.google.com/spreadsheets/d/1y4WBoLvfw7JzMHDLbG0FDD7GLU7-8SBOytjj5hjbmpM/gviz/tq?tqx=out:csv&sheet=Recomendados";
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=117812295&single=true&output=csv";
 
 export const GAMES_SHEET_CSV_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=1267716325&single=true&output=csv";
@@ -65,4 +65,4 @@ export const RADIO_SCHEDULE_CSV_URL = "https://docs.google.com/spreadsheets/d/e/
 export const CAROUSEL_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=1698360336&single=true&output=csv";
 
 export const DIRECTORY_SHEET_CSV_URL =
-  "https://docs.google.com/spreadsheets/d/1y4WBoLvfw7JzMHDLbG0FDD7GLU7-8SBOytjj5hjbmpM/gviz/tq?tqx=out:csv&sheet=Directorio";
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vSe9RHj5bi2HvmcsjGgiVRR5s15GFKPoBpB89zS2VbZipqn0Q7jFzb7o1TQNNygtanqZypWduEyt2Kz/pub?gid=0&single=true&output=csv";
