@@ -51,9 +51,6 @@ function parseCsvLine(line: string): string[] {
     .map((cell) => cell.replace(/^"|"$/g, "").trim());
 }
 
-/**
- * Convierte cualquier enlace de compartir de Google Drive en URL directa embebible en <img>
- */
 function normalizeDriveImageUrl(rawUrl: string): string {
   const url = (rawUrl || "").trim();
   if (!url) return "";
@@ -67,9 +64,6 @@ function normalizeDriveImageUrl(rawUrl: string): string {
   return url;
 }
 
-/**
- * Normaliza texto eliminando acentos y mayúsculas para búsquedas flexibles
- */
 function normalizeSearchText(text: string): string {
   return (text || "")
     .toLowerCase()
@@ -127,7 +121,7 @@ function Index() {
       .catch(() => {});
   }, []);
 
-  // Cargar Comercios Aliados + Micrositios desde Google Sheets (pestaña Directorio)
+  // Cargar Comercios Aliados + Micrositios desde Google Sheets (soporta encabezados en inglés y español)
   useEffect(() => {
     if (!DIRECTORY_SHEET_CSV_URL) return;
     fetch(DIRECTORY_SHEET_CSV_URL)
@@ -138,28 +132,29 @@ function Index() {
         if (lines.length <= 1) return;
 
         const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
-        const idx = (name: string) => headers.indexOf(name);
+        const getByNames = (cols: string[], names: string[], fallbackIdx?: number) => {
+          for (const name of names) {
+            const pos = headers.indexOf(name);
+            if (pos >= 0 && cols[pos] !== undefined) return cols[pos];
+          }
+          if (fallbackIdx !== undefined && cols[fallbackIdx] !== undefined) {
+            return cols[fallbackIdx];
+          }
+          return "";
+        };
 
         const parsed: SearchableAlly[] = [];
         for (let i = 1; i < lines.length; i++) {
           const cols = parseCsvLine(lines[i]);
-          const get = (name: string, fallbackIdx?: number) => {
-            const pos = idx(name);
-            if (pos >= 0 && cols[pos] !== undefined) return cols[pos];
-            if (fallbackIdx !== undefined && cols[fallbackIdx] !== undefined) {
-              return cols[fallbackIdx];
-            }
-            return "";
-          };
 
-          const active = get("activo").toUpperCase();
-          if (active && active !== "SI" && active !== "TRUE" && active !== "1") continue;
+          const active = getByNames(cols, ["activo", "active"]).toUpperCase();
+          if (active && active !== "SI" && active !== "YES" && active !== "TRUE" && active !== "1") continue;
 
-          const name = get("nombre", 1);
+          const name = getByNames(cols, ["name", "nombre"], 1);
           if (!name) continue;
 
           const rawSlug =
-            get("slug") ||
+            getByNames(cols, ["slug"]) ||
             name
               .toLowerCase()
               .normalize("NFD")
@@ -167,25 +162,25 @@ function Index() {
               .replace(/[^a-z0-9]+/g, "-")
               .replace(/^-|-$/g, "");
 
-          const galleryRaw = get("galeria_urls");
+          const galleryRaw = getByNames(cols, ["galeria_urls", "gallery_urls"]);
 
           parsed.push({
             slug: rawSlug,
             name,
-            category: get("categoria", 2) || "Servicios",
-            description: get("descripcion", 3),
-            story: get("historia_micrositio") || get("descripcion", 3),
-            address: get("direccion", 4),
-            hours: get("horario"),
-            whatsapp: get("whatsapp", 5),
-            promo: get("promo", 6),
-            instagram: get("instagram"),
-            facebook: get("facebook"),
-            tiktok: get("tiktok"),
-            web: get("web"),
-            keywords: get("palabras_clave") || get("tags"),
+            category: getByNames(cols, ["category", "categoria"], 2) || "Servicios",
+            description: getByNames(cols, ["description", "descripcion"], 4),
+            story: getByNames(cols, ["historia_micrositio", "story", "description", "descripcion"], 4),
+            address: getByNames(cols, ["address", "direccion"], 5),
+            hours: getByNames(cols, ["hours", "horario"], 6),
+            whatsapp: getByNames(cols, ["whatsapp"], 7),
+            promo: getByNames(cols, ["promo"], 8),
+            instagram: getByNames(cols, ["instagram"]),
+            facebook: getByNames(cols, ["facebook"]),
+            tiktok: getByNames(cols, ["tiktok"]),
+            web: getByNames(cols, ["web", "website"]),
+            keywords: getByNames(cols, ["palabras_clave", "keywords", "tags"], 3),
             bannerUrl: normalizeDriveImageUrl(
-              get("banner_micrositio_url") || get("imagen_url", 7)
+              getByNames(cols, ["banner_micrositio_url", "banner_url", "imagen_url", "image_url"], 9)
             ),
             galleryUrls: galleryRaw
               ? galleryRaw
@@ -200,7 +195,7 @@ function Index() {
       .catch(() => {});
   }, []);
 
-  // Cargar Portadas de Juegos (pestaña Juegos: activo | orden | titulo | subtitulo | imagen_fondo_url | ruta_juego)
+  // Cargar Portadas de Juegos (pestaña Juegos)
   useEffect(() => {
     if (!GAMES_SHEET_CSV_URL) return;
     fetch(GAMES_SHEET_CSV_URL)
@@ -293,6 +288,19 @@ function Index() {
     }
   };
 
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    if (value.trim().length >= 2) {
+      const el = document.getElementById("comercios-aliados");
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        if (rect.top > window.innerHeight * 0.65) {
+          el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }
+    }
+  };
+
   const openMicrositeBySlug = (slug: string) => {
     const found = allies.find(
       (a) => a.slug.toLowerCase() === slug.trim().toLowerCase()
@@ -307,14 +315,14 @@ function Index() {
   return (
     <AppChrome
       searchQuery={searchQuery}
-      onSearchChange={setSearchQuery}
+      onSearchChange={handleSearchChange}
       onNavigateSection={navigateToSection}
       externalPauseSignal={tvPlayCount}
     >
       {/* 1. BANNER PRINCIPAL LIMPIO */}
       <CommunityCarousel onOpenMicrosite={openMicrositeBySlug} />
 
-      {/* 1.5 INDICADOR DE COMUNIDAD ACTIVA (Prueba social en Cholula) */}
+      {/* 1.5 INDICADOR DE COMUNIDAD ACTIVA */}
       <section aria-label="Comunidad en cifras" className="mx-auto max-w-6xl px-3 pt-4 md:px-6">
         <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card p-3 text-center shadow-xs sm:gap-4 sm:p-4">
           <div className="flex flex-col items-center justify-center">
